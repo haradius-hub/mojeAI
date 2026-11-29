@@ -32,13 +32,20 @@ class Config:
     def dostupne_embedding_modely(cls):
         cls.init_dirs()
         modely = []
-        for root in (cls.EMBEDDINGS_DIR, cls.MODELY_DIR):
+        koreny = [cls.EMBEDDINGS_DIR]
+        # Jediná podporovaná zpětná cesta: starý Nomic soubor, pokud jej
+        # operační systém nedovolil přesunout. Ostatní chatovací GGUF sem nepatří.
+        legacy_nomic = os.path.join(cls.MODELY_DIR, "nomic-embed-text-v1.5.Q8_0.gguf")
+        if os.path.isfile(legacy_nomic):
+            koreny.append(cls.MODELY_DIR)
+        for root in koreny:
             if not os.path.isdir(root):
                 continue
             for nazev in sorted(os.listdir(root)):
                 cesta = os.path.join(root, nazev)
                 if (os.path.isfile(cesta) and nazev.lower().endswith(".gguf")
-                        and "mmproj" not in nazev.lower()):
+                        and "mmproj" not in nazev.lower()
+                        and (root == cls.EMBEDDINGS_DIR or nazev == "nomic-embed-text-v1.5.Q8_0.gguf")):
                     modely.append({"id": nazev, "nazev": nazev,
                                    "cesta": cesta, "velikost": os.path.getsize(cesta)})
         unikatni = {}
