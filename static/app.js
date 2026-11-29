@@ -71,6 +71,7 @@ async function nactiKonfiguraci() {
     try {
         const res = await fetch('/api/config');
         const data = await res.json();
+        nactiVyberEmbeddingModelu(data);
         const select = document.getElementById('modelSelect');
         select.innerHTML = '';
         
@@ -151,6 +152,76 @@ async function nactiKonfiguraci() {
     } catch (e) {
         console.error('Chyba načítání konfigurace:', e);
         zobrazToast('Chyba načítání konfigurace', true);
+    }
+}
+
+// ====== EMBEDDINGOVÝ MODEL PAMĚTI ======
+function nactiVyberEmbeddingModelu(data) {
+    const select = document.getElementById('embeddingModelSelect');
+    const status = document.getElementById('embeddingModelStatus');
+    const modely = data.dostupne_embedding_modely || [];
+    select.replaceChildren();
+
+    if (!modely.length) {
+        select.add(new Option('❌ Nenalezen žádný embeddingový model', ''));
+        select.disabled = true;
+        status.textContent = 'Vlož soubor .gguf do modely/auxiliary/embeddings/ a restartuj aplikaci.';
+        return;
+    }
+
+    select.disabled = false;
+    modely.forEach(model => {
+        const velikost = model.velikost ? ' (' + (model.velikost / (1024 ** 3)).toFixed(2) + ' GB)' : '';
+        select.add(new Option(model.nazev + velikost, model.id));
+    });
+    const vychozi = data.config.embedding_model || modely[0].id;
+    select.value = modely.some(model => model.id === vychozi) ? vychozi : modely[0].id;
+    status.textContent = select.value === vychozi
+        ? 'Zvolený model se používá pro nové zápisy a vyhledávání v paměti.'
+        : 'Uložený model nebyl nalezen. Vyber dostupný model.';
+}
+
+async function ulozEmbeddingModel() {
+    const select = document.getElementById('embeddingModelSelect');
+    const model = select.value;
+    if (!model) return;
+    select.disabled = true;
+    try {
+        const res = await fetch('/api/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ embedding_model: model })
+        });
+        const data = await res.json();
+        if (!res.ok || data.status !== 'ok') throw new Error(data.zprava || 'HTTP ' + res.status);
+        document.getElementById('embeddingModelStatus').textContent =
+            'Model změněn. Starší vektory jsou vytvořené jiným modelem; přepočítej paměť tlačítkem níže.';
+        zobrazToast('✅ Embeddingový model uložen');
+    } catch (error) {
+        zobrazToast('❌ Model se nepodařilo uložit: ' + error.message, true);
+        await nactiKonfiguraci();
+    } finally {
+        select.disabled = false;
+    }
+}
+
+async function preindexujPamet() {
+    const button = document.getElementById('reindexMemoryButton');
+    const status = document.getElementById('embeddingModelStatus');
+    if (!confirm('Přepočítat všechny uložené vzpomínky zvoleným embeddingovým modelem? U větší paměti to může chvíli trvat.')) return;
+    button.disabled = true;
+    status.textContent = '⏳ Přepočítávám vektory paměti…';
+    try {
+        const res = await fetch('/api/pamet/reindex', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok || data.status !== 'ok') throw new Error(data.zprava || 'HTTP ' + res.status);
+        status.textContent = data.zprava;
+        zobrazToast('✅ ' + data.zprava);
+    } catch (error) {
+        status.textContent = 'Přepočet se nezdařil.';
+        zobrazToast('❌ ' + error.message, true);
+    } finally {
+        button.disabled = false;
     }
 }
 
