@@ -51,7 +51,7 @@ echo.
 echo ============================================================
 echo    VYBER PROHLIZECE
 echo ============================================================
-python browser_launcher.py --wait
+"%VENV_PYTHON%" browser_launcher.py --wait
 if errorlevel 1 (
     echo [VAROVANI] Server se nepodarilo overit nebo otevrit prohlizec.
 )
