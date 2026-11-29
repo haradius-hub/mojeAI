@@ -37,7 +37,8 @@ Dlouhodobým cílem je osobní AI pracovní prostředí s historií, dlouhodobou
 
 - `spustit.bat` nabízí portable Python (doporučený) a systémový Python (CPU).
 - `setup_portable.bat` kontroluje chyby stahování a instalace základních závislostí; instalace `llama-cpp-python` je doplňková a při selhání vypíše upozornění.
-- `spustit_cpu.bat` používá `python -m pip`, ověřuje instalaci závislostí a spouští server z adresáře projektu.
+- `spustit_cpu.bat` vytváří izolované prostředí `.venv-system/`, instaluje závislosti pouze do něj a spouští server jeho interpretem. Tím nezasahuje do balíčků jiných aplikací v systémovém Pythonu.
+- `browser_launcher.py` poskytuje jednotný výběr portable prohlížečů z `www/`, systémového prohlížeče Windows nebo ručního otevření adresy; používá jej portable i systémový launcher.
 - `spustit_gpu.bat` je záměrně vypnutý, protože původní detekce GPU a instalace neodpovídaly aktuálnímu kódu.
 - `spustit.sh` používá virtuální prostředí, aby se vyhnul instalaci balíčků do systémového Pythonu (např. Debian/Ubuntu s PEP 668).
 
