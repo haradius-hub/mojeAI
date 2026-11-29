@@ -262,6 +262,76 @@ class ChatApiHistoryTests(unittest.TestCase):
         self.assertIn("Pamatuji si soubor.", second_prompt)
         self.assertIn("PŘEDCHOZÍ PRŮBĚH KONVERZACE", second_prompt)
 
+    def test_editing_a_message_copies_all_original_attachments_and_keeps_old_answer(self):
+        with patch.object(
+            chat_route.Providers, "generuj",
+            side_effect=["Původní odpověď", "Odpověď na opravený dotaz"],
+        ) as generate:
+            first = self.client.post(
+                "/api/chat",
+                data={
+                    "dotaz": "Původní dotaz",
+                    "model": "gemini",
+                    "files": [
+                        (io.BytesIO(b"Prvni obsah"), "prvni.txt"),
+                        (io.BytesIO(b"Druhy obsah"), "druhy.md"),
+                    ],
+                },
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(first.status_code, 200)
+            first_data = first.get_json()
+            edited = self.client.post(
+                "/api/chat",
+                json={
+                    "dotaz": "Opravený dotaz",
+                    "model": "gemini",
+                    "conversation_id": first_data["conversation_id"],
+                    "branch_mode": True,
+                    "parent_message_id": None,
+                    "source_message_id": first_data["user_message_id"],
+                },
+            )
+
+        self.assertEqual(edited.status_code, 200)
+        edited_prompt = generate.call_args_list[1].args[0]
+        self.assertIn("Prvni obsah", edited_prompt)
+        self.assertIn("Druhy obsah", edited_prompt)
+        conversation = chat_route.conversation_manager.get_conversation(
+            first_data["conversation_id"]
+        )
+        self.assertEqual(
+            [message["content"] for message in conversation["messages"]],
+            ["Původní dotaz", "Původní odpověď", "Opravený dotaz", "Odpověď na opravený dotaz"],
+        )
+        self.assertEqual(len(conversation["messages"][2]["attachments"]), 2)
+
+    def test_new_branch_from_assistant_message_includes_selected_answer_as_context(self):
+        with patch.object(
+            chat_route.Providers, "generuj",
+            side_effect=["Původní odpověď", "Alternativní pokračování"],
+        ) as generate:
+            first = self.client.post(
+                "/api/chat", json={"dotaz": "Původní otázka", "model": "gemini"}
+            )
+            first_data = first.get_json()
+            branch = self.client.post(
+                "/api/chat",
+                json={
+                    "dotaz": "Jiný směr pokračování",
+                    "model": "gemini",
+                    "conversation_id": first_data["conversation_id"],
+                    "branch_mode": True,
+                    "parent_message_id": first_data["assistant_message_id"],
+                },
+            )
+
+        self.assertEqual(branch.status_code, 200)
+        branch_prompt = generate.call_args_list[1].args[0]
+        self.assertIn("Původní otázka", branch_prompt)
+        self.assertIn("Původní odpověď", branch_prompt)
+        self.assertIn("Jiný směr pokračování", branch_prompt)
+
     def test_multiple_uploaded_files_are_parsed_saved_and_linked_to_one_message(self):
         with patch.object(
             chat_route.Providers, "generuj", return_value="Zpracoval jsem oba soubory."
