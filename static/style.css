@@ -298,3 +298,43 @@ body { font-family: 'Segoe UI', sans-serif; background: #0d1117; color: #e6edf3;
     .sidebar { width: min(86vw, 360px); }
     .sidebar.hidden { margin-left: calc(-1 * min(86vw, 360px)); }
 }
+
+
+/* Přetažení souboru do chatu */
+.chat {
+    position: relative;
+}
+.file-drop-overlay {
+    position: absolute;
+    inset: 58px 12px 58px;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px dashed #58a6ff;
+    border-radius: 14px;
+    background: rgba(13, 17, 23, 0.92);
+    pointer-events: none;
+}
+.file-drop-overlay[hidden] {
+    display: none;
+}
+.file-drop-message {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    color: #e6edf3;
+    text-align: center;
+    font-size: 30px;
+}
+.file-drop-message strong {
+    font-size: 17px;
+}
+.file-drop-message span {
+    color: #8b949e;
+    font-size: 12px;
+}
+.chat.file-drag-active .chat-input {
+    border-top-color: #58a6ff;
+}
