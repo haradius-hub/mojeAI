@@ -39,6 +39,14 @@
     <select id="modelSelect"><option value="">Načítám...</option></select>
     
     <div class="section">
+        <label>🧩 Embeddingový model paměti</label>
+        <select id="embeddingModelSelect" onchange="ulozEmbeddingModel()"><option value="">Načítám...</option></select>
+        <div style="font-size:11px;color:#8b949e;margin-top:4px;">Samostatný model pro vektorové vyhledávání. Soubory GGUF patří do modely/auxiliary/embeddings/.</div>
+        <button class="secondary" id="reindexMemoryButton" onclick="preindexujPamet()">↻ Přepočítat vektory uložené paměti</button>
+        <div id="embeddingModelStatus" style="font-size:11px;color:#8b949e;margin-top:4px;"></div>
+    </div>
+
+    <div class="section">
         <label>🔑 API klíč pro zvolený model</label>
         <input type="password" id="apiKlic" placeholder="Vlož API klíč...">
         <button onclick="ulozKlic()">💾 Uložit klíč</button>
