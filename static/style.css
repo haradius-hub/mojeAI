@@ -27,6 +27,10 @@ body { font-family: 'Segoe UI', sans-serif; background: #0d1117; color: #e6edf3;
 .message.user { background: #238636; color: white; margin-left: auto; }
 .message.assistant { background: #21262d; color: #e6edf3; margin-right: auto; border: 1px solid #30363d; }
 .message .time { font-size: 10px; color: #8b949e; margin-top: 4px; display: block; }
+.message-action { display:inline-block; margin-top:9px; margin-right:6px; padding:5px 9px; border:1px solid #484f58; border-radius:6px; background:#30363d; color:#c9d1d9; font-size:11px; cursor:pointer; }
+.message-action:hover { background:#484f58; color:#fff; }
+.message-action.retry { border-color:#9e6a03; color:#e3b341; }
+.message-action.retry:hover { background:#4b390b; }
 .chat-input { padding: 10px 20px; border-top: 1px solid #30363d; background: #161b22; display: flex; gap: 10px; }
 .chat-input textarea { flex: 1; padding: 8px 12px; background: #0d1117; border: 1px solid #30363d; color: #e6edf3; border-radius: 8px; resize: none; font-family: inherit; font-size: 14px; }
 .chat-input textarea:focus { outline: none; border-color: #58a6ff; }
