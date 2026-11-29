@@ -32,7 +32,7 @@ python\python.exe stahni_model.py
 
 Pokud už máš Python nainstalovaný ve Windows, spusť `spustit.bat` a vyber možnost **2 – Systémový Python (CPU)**.
 
-Tato varianta nainstaluje balíčky z `requirements.txt` do zvoleného systémového Pythonu. Pro lokální GGUF modely a sémantickou paměť je navíc nutné samostatně nainstalovat kompatibilní `llama-cpp-python` a stáhnout embedding model.
+Tato varianta vytvoří oddělené virtuální prostředí `.venv-system/` a instaluje balíčky z `requirements.txt` pouze do něj. Nezasahuje tak do balíčků jiných aplikací používajících systémový Python. Pro lokální GGUF modely a sémantickou paměť je navíc nutné samostatně nainstalovat kompatibilní `llama-cpp-python` a stáhnout embedding model.
 
 ### Linux – Debian, Ubuntu a odvozené distribuce
 
