@@ -403,6 +403,16 @@ document.getElementById('fileInput').addEventListener('change', function(e) {
     nastavPrilohu(soubor);
 });
 
+// Zabraň výchozímu otevření přetažených souborů prohlížečem mimo chat.
+// Samotné připojení souboru zůstává povolené pouze v chatDropZone.
+window.addEventListener('dragover', event => {
+    if (obsahujePretahovanySoubor(event)) event.preventDefault();
+});
+
+window.addEventListener('drop', event => {
+    if (obsahujePretahovanySoubor(event)) event.preventDefault();
+});
+
 // Přetažení souboru lze zahájit i ukončit kdekoli v prostoru chatu.
 const chatDropZone = document.querySelector('.chat');
 const dropOverlay = document.getElementById('fileDropOverlay');
