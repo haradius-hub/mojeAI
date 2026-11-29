@@ -278,6 +278,19 @@ body { font-family: 'Segoe UI', sans-serif; background: #0d1117; color: #e6edf3;
 .sidebar button.conversation-pin:hover {
     background: #30363d;
 }
+.sidebar button.conversation-rename {
+    flex: 0 0 26px;
+    width: 26px;
+    margin: 0;
+    padding: 5px 2px;
+    background: transparent;
+    color: #8b949e;
+    font-size: 13px;
+}
+.sidebar button.conversation-rename:hover {
+    background: #30363d;
+    color: #c9d1d9;
+}
 .sidebar button.conversation-delete {
     flex: 0 0 26px;
     width: 26px;
