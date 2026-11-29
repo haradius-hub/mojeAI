@@ -280,10 +280,10 @@ def chat():
                 extracted = _saved_attachment_text(attachment)
                 if extracted:
                     copied_text.append(
-                        f"[Původně přiložený soubor: {attachment.get('original_name', 'soubor')}]\\n{extracted}"
+                        f"[Původně přiložený soubor: {attachment.get('original_name', 'soubor')}]\n{extracted}"
                     )
             if copied_text:
-                text_ze_souboru = "\\n\\n".join(copied_text)
+                text_ze_souboru = "\n\n".join(copied_text)
         except ConversationError as exc:
             return jsonify({'odpoved': str(exc)}), 400
 
@@ -295,13 +295,20 @@ def chat():
                     limit=MAX_HISTORY_MESSAGES
                 )
             else:
-                previous_messages = conversation_manager.get_recent_messages(
+                recent_messages = conversation_manager.get_recent_messages(
                     conversation_id, limit=MAX_HISTORY_MESSAGES
                 )
                 parent_message_id = (
-                    previous_messages[-1]["id"]
-                    if previous_messages and previous_messages[-1].get("role") == "assistant"
+                    recent_messages[-1]["id"]
+                    if recent_messages and recent_messages[-1].get("role") == "assistant"
                     else None
+                )
+                previous_messages = (
+                    conversation_manager.get_message_chain(
+                        conversation_id, end_message_id=parent_message_id,
+                        limit=MAX_HISTORY_MESSAGES
+                    )
+                    if parent_message_id else []
                 )
         except ConversationError as exc:
             return jsonify({'odpoved': str(exc)}), 400
