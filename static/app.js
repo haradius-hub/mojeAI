@@ -390,12 +390,65 @@ function odebratPrilohu() {
     vykresliPrilohu();
 }
 
-document.getElementById('fileInput').addEventListener('change', function(e) {
-    const soubor = e.target.files && e.target.files[0];
+function nastavPrilohu(soubor) {
     if (!soubor) return;
     vybranySoubor = soubor;
+    document.getElementById('fileInput').value = '';
     vykresliPrilohu();
     zobrazToast(`📎 Připojen: ${soubor.name}`);
+}
+
+document.getElementById('fileInput').addEventListener('change', function(e) {
+    const soubor = e.target.files && e.target.files[0];
+    nastavPrilohu(soubor);
+});
+
+// Přetažení souboru lze zahájit i ukončit kdekoli v prostoru chatu.
+const chatDropZone = document.querySelector('.chat');
+const dropOverlay = document.getElementById('fileDropOverlay');
+let hloubkaPretazeniSouboru = 0;
+
+function obsahujePretahovanySoubor(event) {
+    return event.dataTransfer && Array.from(event.dataTransfer.types || []).includes('Files');
+}
+
+chatDropZone.addEventListener('dragenter', event => {
+    if (!obsahujePretahovanySoubor(event)) return;
+    event.preventDefault();
+    hloubkaPretazeniSouboru++;
+    chatDropZone.classList.add('file-drag-active');
+    dropOverlay.hidden = false;
+});
+
+chatDropZone.addEventListener('dragover', event => {
+    if (!obsahujePretahovanySoubor(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+});
+
+chatDropZone.addEventListener('dragleave', event => {
+    if (!obsahujePretahovanySoubor(event)) return;
+    event.preventDefault();
+    hloubkaPretazeniSouboru = Math.max(0, hloubkaPretazeniSouboru - 1);
+    if (hloubkaPretazeniSouboru === 0) {
+        chatDropZone.classList.remove('file-drag-active');
+        dropOverlay.hidden = true;
+    }
+});
+
+chatDropZone.addEventListener('drop', event => {
+    if (!obsahujePretahovanySoubor(event)) return;
+    event.preventDefault();
+    hloubkaPretazeniSouboru = 0;
+    chatDropZone.classList.remove('file-drag-active');
+    dropOverlay.hidden = true;
+
+    const soubory = Array.from(event.dataTransfer.files || []);
+    if (!soubory.length) return;
+    if (soubory.length > 1) {
+        zobrazToast('ℹ️ Zatím lze připojit jeden soubor najednou. Připojuji první.', true);
+    }
+    nastavPrilohu(soubory[0]);
 });
 
 // ====== ODESLÁNÍ ZPRÁVY ======
