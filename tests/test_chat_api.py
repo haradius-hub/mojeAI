@@ -75,6 +75,23 @@ class ChatApiHistoryTests(unittest.TestCase):
         chat_route.Config.DATA_DIR = self.original_data_dir
         self.temp_dir.cleanup()
 
+    def test_cancel_endpoint_terminates_registered_provider_process(self):
+        request_id = "active-process-cancel-test"
+        fake_process = Mock()
+        fake_process.pid = 1234
+        fake_process.is_alive.return_value = True
+        chat_route._provider_processes[request_id] = fake_process
+        try:
+            response = self.client.post(
+                "/api/chat/cancel", json={"request_id": request_id}
+            )
+            self.assertEqual(response.status_code, 202)
+            fake_process.terminate.assert_called_once_with()
+            self.assertIn(request_id, chat_route._cancelled_provider_requests)
+        finally:
+            chat_route._provider_processes.pop(request_id, None)
+            chat_route._cancelled_provider_requests.discard(request_id)
+
     def test_cancel_requested_before_worker_starts_marks_message_interrupted(self):
         request_id = "cancel-before-start-test"
         cancel = self.client.post("/api/chat/cancel", json={"request_id": request_id})
