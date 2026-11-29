@@ -22,6 +22,7 @@ chat_bp = Blueprint('chat', __name__)
 
 _provider_processes = {}
 _cancelled_provider_requests = set()
+_finished_provider_requests = set()
 _provider_process_lock = threading.Lock()
 
 
@@ -50,6 +51,7 @@ def _run_provider_request(prompt, model_id, request_id=None):
     with _provider_process_lock:
         if request_id in _cancelled_provider_requests:
             _cancelled_provider_requests.discard(request_id)
+            _finished_provider_requests.add(request_id)
             result_queue.close()
             return "⏹ Požadavek byl přerušen.", True
         if request_id in _provider_processes:
@@ -86,6 +88,9 @@ def _run_provider_request(prompt, model_id, request_id=None):
         with _provider_process_lock:
             _provider_processes.pop(request_id, None)
             _cancelled_provider_requests.discard(request_id)
+            _finished_provider_requests.add(request_id)
+            if len(_finished_provider_requests) > 1000:
+                _finished_provider_requests.pop()
         result_queue.close()
         if started:
             if process.is_alive():
@@ -544,6 +549,8 @@ def cancel_chat_request():
     if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 128:
         return jsonify({"error": "Neplatné ID požadavku."}), 400
     with _provider_process_lock:
+        if request_id in _finished_provider_requests:
+            return jsonify({"error": "Požadavek už skončil."}), 409
         process = _provider_processes.get(request_id)
         if process is not None and process.pid is not None and not process.is_alive():
             return jsonify({"error": "Požadavek už skončil."}), 409
