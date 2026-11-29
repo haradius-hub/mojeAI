@@ -36,6 +36,12 @@ body { font-family: 'Segoe UI', sans-serif; background: #0d1117; color: #e6edf3;
 .chat-input textarea:focus { outline: none; border-color: #58a6ff; }
 .chat-input button { padding: 8px 20px; background: #1f6feb; border: none; color: white; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 14px; }
 .chat-input button:hover { background: #388bfd; }
+.chat-input .stop-request-button {
+    background: #8b2c2c;
+    padding: 8px 12px;
+}
+.chat-input .stop-request-button:hover { background: #b33a3a; }
+.chat-input .stop-request-button[hidden] { display: none; }
 .footer { font-size: 11px; color: #8b949e; padding: 5px 20px; background: #0d1117; border-top: 1px solid #30363d; display: flex; justify-content: space-between; }
 .footer .model-info { color: #58a6ff; }
 ::-webkit-scrollbar { width: 6px; }
