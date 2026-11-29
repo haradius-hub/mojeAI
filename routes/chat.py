@@ -57,8 +57,14 @@ def _run_provider_request(prompt, model_id, request_id=None):
             raise RuntimeError("Požadavek s tímto ID již běží.")
         _provider_processes[request_id] = process
 
+    started = False
     try:
         process.start()
+        started = True
+        with _provider_process_lock:
+            cancelled_before_startup_finished = request_id in _cancelled_provider_requests
+        if cancelled_before_startup_finished and process.is_alive():
+            process.terminate()
         while process.is_alive():
             process.join(timeout=0.2)
         process.join()
@@ -81,10 +87,11 @@ def _run_provider_request(prompt, model_id, request_id=None):
             _provider_processes.pop(request_id, None)
             _cancelled_provider_requests.discard(request_id)
         result_queue.close()
-        if process.is_alive():
-            process.terminate()
-            process.join(timeout=2)
-        process.close()
+        if started:
+            if process.is_alive():
+                process.terminate()
+                process.join(timeout=2)
+            process.close()
 
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
@@ -538,10 +545,10 @@ def cancel_chat_request():
         return jsonify({"error": "Neplatné ID požadavku."}), 400
     with _provider_process_lock:
         process = _provider_processes.get(request_id)
-        if process is not None and not process.is_alive():
+        if process is not None and process.pid is not None and not process.is_alive():
             return jsonify({"error": "Požadavek už skončil."}), 409
         _cancelled_provider_requests.add(request_id)
-        if process is not None:
+        if process is not None and process.pid is not None:
             process.terminate()
     return jsonify({
         "status": "cancelling",
