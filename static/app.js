@@ -658,6 +658,37 @@ function novyChat() {
     nactiKonverzace();
 }
 
+async function smazKonverzaci(conversationId, title) {
+    if (probihaOdesilaniDotazu && aktivniKonverzaceId === conversationId) {
+        zobrazToast("Tento chat se právě používá. Počkej na dokončení odpovědi.", true);
+        return;
+    }
+    const nazev = title || "Nová konverzace";
+    if (!confirm(
+        'Opravdu chceš trvale smazat chat "' + nazev +
+        '"? Smažou se také jeho zprávy a nahrané přílohy. Tuto akci nelze vrátit.'
+    )) return;
+
+    try {
+        const res = await fetch("/api/conversations/" + encodeURIComponent(conversationId), {
+            method: "DELETE"
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "HTTP " + res.status);
+
+        if (aktivniKonverzaceId === conversationId) {
+            aktivniKonverzaceId = null;
+            document.getElementById("messages").innerHTML =
+                '<div class="message assistant">👋 Ahoj! Zeptej se mě na cokoli. Mám přístup k tvé paměti a připojeným složkám.<span class="time">Právě teď</span></div>';
+            document.getElementById("statusText").textContent = "✅ Chat smazán";
+        }
+        await nactiKonverzace();
+        zobrazToast("🗑️ Chat byl smazán");
+    } catch (error) {
+        zobrazToast("Chat se nepodařilo smazat: " + error.message, true);
+    }
+}
+
 function vytvorPolozkuKonverzace(conversation, pinned) {
     const item = document.createElement("div");
     item.className = "conversation-item" +
@@ -681,7 +712,17 @@ function vytvorPolozkuKonverzace(conversation, pinned) {
     pin.setAttribute("aria-label", pin.title);
     pin.addEventListener("click", () => zmenPripnuti(conversation.id, !pinned));
 
-    item.append(open, pin);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "conversation-delete";
+    remove.textContent = "✕";
+    remove.title = "Smazat chat";
+    remove.setAttribute("aria-label", "Smazat chat " + (conversation.title || "Nová konverzace"));
+    remove.addEventListener("click", () => smazKonverzaci(
+        conversation.id, conversation.title
+    ));
+
+    item.append(open, pin, remove);
     if (pinned) {
         const order = document.createElement("span");
         order.className = "conversation-order";
