@@ -546,13 +546,20 @@ async function poslatDotaz(options = {}) {
     input.style.height = 'auto';
     
     // Zjištění explicitního hledání přes //
-    let force_search = false;
+    let force_search = Boolean(options.forceSearch);
     if (dotaz.startsWith('//')) {
         force_search = true;
         dotaz = dotaz.substring(2).trim();
     }
 
     const select = document.getElementById('modelSelect');
+    if (options.model) {
+        select.value = options.model;
+        if (select.value !== options.model) {
+            zobrazToast("Původní model už není dostupný. Vyber jiný model a odešli upravený dotaz ručně.", true);
+            return;
+        }
+    }
     const model = select.value;
     const selectedOption = select.options[select.selectedIndex];
     
@@ -577,6 +584,7 @@ async function poslatDotaz(options = {}) {
     if (options.branchMode) {
         formData.append('branch_mode', 'true');
         if (options.parentMessageId) formData.append('parent_message_id', options.parentMessageId);
+        if (options.sourceMessageId) formData.append('source_message_id', options.sourceMessageId);
     }
     if (souborKOdeslani) formData.append('file', souborKOdeslani);
 
@@ -833,10 +841,10 @@ async function ulozPoradiPripnutych() {
     }
 }
 
-async function upravAZnovu(originalText, parentMessageId) {
+async function upravAZnovu(message) {
     const upravenyText = prompt(
         "Uprav původní dotaz. Původní zpráva zůstane zachována:",
-        originalText
+        message.content || ""
     );
     if (upravenyText === null) return;
     if (!upravenyText.trim()) {
@@ -844,8 +852,18 @@ async function upravAZnovu(originalText, parentMessageId) {
         return;
     }
     if (probihaOdesilaniDotazu) return;
+    let forceSearch = false;
+    try {
+        forceSearch = Boolean(JSON.parse(message.usage_json || "{}").force_search);
+    } catch (_error) {}
     document.getElementById("userInput").value = upravenyText;
-    await poslatDotaz({ branchMode: true, parentMessageId: parentMessageId || null });
+    await poslatDotaz({
+        branchMode: true,
+        parentMessageId: message.parent_message_id || null,
+        sourceMessageId: message.id,
+        model: message.model,
+        forceSearch
+    });
 }
 
 async function opakujPozadavek(conversationId, userMessageId) {
@@ -909,9 +927,7 @@ async function otevriKonverzaci(conversationId) {
                 edit.type = "button";
                 edit.className = "message-action";
                 edit.textContent = "✎ Upravit a odeslat znovu";
-                edit.addEventListener("click", () => upravAZnovu(
-                    message.content || "", message.parent_message_id
-                ));
+                edit.addEventListener("click", () => upravAZnovu(message));
                 wrapper.appendChild(edit);
             } else if (message.role === "assistant" && message.status === "failed") {
                 const retry = document.createElement("button");
