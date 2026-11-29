@@ -17,6 +17,7 @@ class MemoryManager:
         self.model_path = None
         self.loaded_model_path = None
         self.llm = None
+        self.embedding_error = None
         self.db = self._pripoj_db()
         
     def _pripoj_db(self):
@@ -56,27 +57,61 @@ class MemoryManager:
     def zmen_model(self):
         self.llm = None
         self.loaded_model_path = None
+        self.embedding_error = None
+
+    @staticmethod
+    def _embedding_storage_id(model_id):
+        # Nové Qwen vektory mají odlišné nastavení poolingu než starší index.
+        # Staré vektory proto zůstanou v databázi, ale nebudou se míchat s novými.
+        if model_id.lower().startswith("qwen3-embedding-"):
+            return f"{model_id}::qwen3-last-v1"
+        return model_id
 
     def _ziskej_llm(self):
         model_id, model_path = self._aktivni_model()
+        if self.embedding_error:
+            raise RuntimeError(
+                "Embeddingový model je dočasně vypnutý po předchozí chybě: "
+                f"{self.embedding_error}. Znovu jej načti změnou modelu nebo restartem aplikace."
+            )
         if self.llm is None or self.loaded_model_path != model_path:
             if not os.path.exists(model_path):
                 raise FileNotFoundError(f"Chybí embeddingový model: {model_path}")
-            from llama_cpp import Llama
-            self.llm = Llama(
-                model_path=model_path,
-                embedding=True,
-                n_ctx=2048,
-                n_threads=4,
-                verbose=False
-            )
+            import llama_cpp
+            options = {
+                "model_path": model_path,
+                "embedding": True,
+                "n_ctx": 2048,
+                "n_threads": 4,
+                "verbose": False,
+            }
+            if model_id.lower().startswith("qwen3-embedding-"):
+                # Qwen3-Embedding vyžaduje pooling posledního tokenu.
+                options["pooling_type"] = llama_cpp.LLAMA_POOLING_TYPE_LAST
+            self.llm = llama_cpp.Llama(**options)
             self.loaded_model_path = model_path
         return self.llm
 
-    def _vytvor_embedding(self, text):
-        llm = self._ziskej_llm()
-        vysledek = llm.create_embedding(text)
-        return vysledek['data'][0]['embedding']
+    def _vytvor_embedding(self, text, typ="document"):
+        model_id, _model_path = self._aktivni_model()
+        if model_id.lower().startswith("qwen3-embedding-") and typ == "query":
+            instrukce = (
+                "Given a conversation-memory search query, retrieve relevant "
+                "saved information that helps answer the query."
+            )
+            text = f"Instruct: {instrukce}\\nQuery:{text}"
+        try:
+            llm = self._ziskej_llm()
+            vysledek = llm.create_embedding(text)
+            return vysledek['data'][0]['embedding']
+        except Exception as exc:
+            # Nativní backend může opakovaně selhávat. Po první chybě jej
+            # v tomto běhu vypneme, aby každá další zpráva nezpůsobovala další
+            # pokus o inicializaci/volání vadného nativního modelu.
+            self.llm = None
+            self.loaded_model_path = None
+            self.embedding_error = f"{type(exc).__name__}: {exc}"
+            raise
 
     def _cosine_similarity(self, vec1, vec2):
         # Vypocita kosinovou podobnost dvou vektoru v cistem Pythonu
@@ -101,9 +136,10 @@ class MemoryManager:
             embedding_json = json.dumps(embedding)
             
             model_id, _model_path = self._aktivni_model()
+            storage_model_id = self._embedding_storage_id(model_id)
             self.db.execute(
                 "INSERT INTO pamet (id, text, zdroj, cas, embedding, embedding_model) VALUES (?, ?, ?, ?, ?, ?)",
-                (doc_id, text, zdroj, timestamp, embedding_json, model_id)
+                (doc_id, text, zdroj, timestamp, embedding_json, storage_model_id)
             )
             self.db.commit()
         except Exception as e:
@@ -111,11 +147,15 @@ class MemoryManager:
 
     def hledej(self, dotaz, pocet=5):
         try:
-            query_embedding = self._vytvor_embedding(f"search_query: {dotaz}")
             model_id, _model_path = self._aktivni_model()
+            if model_id.lower().startswith("qwen3-embedding-"):
+                query_embedding = self._vytvor_embedding(dotaz, typ="query")
+            else:
+                query_embedding = self._vytvor_embedding(f"search_query: {dotaz}")
+            storage_model_id = self._embedding_storage_id(model_id)
             cursor = self.db.execute(
                 "SELECT text, embedding FROM pamet WHERE embedding IS NOT NULL AND embedding_model = ?",
-                (model_id,),
+                (storage_model_id,),
             )
             vysledky = []
             
@@ -134,6 +174,7 @@ class MemoryManager:
     def preindexuj(self):
         """Přepočítá všechny uložené vzpomínky zvoleným embeddingovým modelem."""
         model_id, _model_path = self._aktivni_model()
+        storage_model_id = self._embedding_storage_id(model_id)
         rows = self.db.execute(
             "SELECT id, text FROM pamet WHERE text IS NOT NULL ORDER BY cas, id"
         ).fetchall()
@@ -141,7 +182,7 @@ class MemoryManager:
             return 0
         prepared = []
         for doc_id, text in rows:
-            prepared.append((json.dumps(self._vytvor_embedding(text)), model_id, doc_id))
+            prepared.append((json.dumps(self._vytvor_embedding(text)), storage_model_id, doc_id))
         with self.db:
             self.db.executemany(
                 "UPDATE pamet SET embedding = ?, embedding_model = ? WHERE id = ?",

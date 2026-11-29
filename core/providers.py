@@ -87,16 +87,21 @@ class Providers:
         try:
             from google import genai
             client = genai.Client(api_key=klic)
+            print("[INFO] Gemini: odesílám požadavek (časový limit 120 sekund).")
             interaction = client.interactions.create(
                 model="gemini-3.8-flash",
                 input=prompt,
-                store=False
+                store=False,
+                timeout=120
             )
             odpoved = interaction.output_text
             if not odpoved:
                 return "❌ Gemini vrátilo prázdnou odpověď."
             return odpoved
         except Exception as e:
+            if "timeout" in type(e).__name__.lower() or "timeout" in str(e).lower():
+                print("[CHYBA] Gemini API překročilo časový limit 120 sekund.")
+                return "❌ Gemini API neodpovědělo do 120 sekund (timeout). Zkus požadavek odeslat znovu."
             return f"❌ Chyba Gemini: {str(e)}"
 
     @staticmethod
