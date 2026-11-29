@@ -433,6 +433,20 @@ def delete_conversation(conversation_id):
         return jsonify({"error": str(exc)}), 404
 
 
+@chat_bp.route("/api/conversations/<conversation_id>", methods=["PATCH"])
+def rename_conversation(conversation_id):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or "title" not in data:
+        return jsonify({"error": "Očekáván nový název konverzace."}), 400
+    try:
+        conversation = conversation_manager.rename_conversation(
+            conversation_id, data["title"]
+        )
+        return jsonify(conversation)
+    except ConversationError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
 @chat_bp.route("/api/conversations/<conversation_id>/pin", methods=["POST"])
 def set_conversation_pin(conversation_id):
     data = request.get_json(silent=True)
