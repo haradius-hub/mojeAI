@@ -186,6 +186,14 @@ class ConversationManagerTests(unittest.TestCase):
         )
 
 
+    def test_get_message_chain_returns_only_selected_branch_ancestors(self):
+        conversation = self.manager.create_conversation("Větvení")
+        first = self.manager.add_message(conversation["id"], "user", "Původní dotaz")
+        answer = self.manager.add_message(conversation["id"], "assistant", "Původní odpověď", parent_message_id=first["id"])
+        branch = self.manager.get_message_chain(conversation["id"], end_message_id=answer["id"])
+        self.assertEqual([m["content"] for m in branch], ["Původní dotaz", "Původní odpověď"])
+        self.assertEqual(self.manager.get_message_chain(conversation["id"], None), [])
+
     def test_recent_messages_returns_only_bounded_chronological_tail(self):
         conversation = self.manager.create_conversation("Dlouhý chat")
         created = []
