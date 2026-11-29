@@ -6,6 +6,9 @@ from core.providers import Providers
 from core.conversations import conversation_manager, ConversationError
 from core.file_processing import extract_document_text
 from datetime import datetime
+import multiprocessing
+import threading
+import queue
 import requests
 import os
 import tempfile
@@ -16,6 +19,73 @@ import uuid
 from ddgs import DDGS
 
 chat_bp = Blueprint('chat', __name__)
+
+_provider_processes = {}
+_cancelled_provider_requests = set()
+_provider_process_lock = threading.Lock()
+
+
+def _provider_process_worker(result_queue, prompt, model_id):
+    try:
+        result_queue.put({"ok": True, "answer": Providers.generuj(prompt, model_id)})
+    except BaseException as exc:
+        result_queue.put({
+            "ok": False,
+            "error": f"{type(exc).__name__}: {exc}",
+        })
+
+
+def _run_provider_request(prompt, model_id, request_id=None):
+    """Run cancellable browser requests in a child process; tests may call inline."""
+    if not request_id:
+        return Providers.generuj(prompt, model_id), False
+
+    context = multiprocessing.get_context("spawn")
+    result_queue = context.Queue()
+    process = context.Process(
+        target=_provider_process_worker,
+        args=(result_queue, prompt, model_id),
+        daemon=True,
+    )
+    with _provider_process_lock:
+        if request_id in _cancelled_provider_requests:
+            _cancelled_provider_requests.discard(request_id)
+            result_queue.close()
+            return "⏹ Požadavek byl přerušen.", True
+        if request_id in _provider_processes:
+            result_queue.close()
+            raise RuntimeError("Požadavek s tímto ID již běží.")
+        _provider_processes[request_id] = process
+
+    try:
+        process.start()
+        while process.is_alive():
+            process.join(timeout=0.2)
+        process.join()
+        with _provider_process_lock:
+            cancelled = request_id in _cancelled_provider_requests
+            _cancelled_provider_requests.discard(request_id)
+        if cancelled:
+            return "⏹ Požadavek byl přerušen uživatelem.", True
+        try:
+            result = result_queue.get(timeout=2)
+        except queue.Empty as exc:
+            raise RuntimeError(
+                "Proces modelu skončil bez výsledku. Zkus požadavek zopakovat."
+            ) from exc
+        if not result.get("ok"):
+            raise RuntimeError(result.get("error", "Neznámá chyba procesu modelu."))
+        return result.get("answer"), False
+    finally:
+        with _provider_process_lock:
+            _provider_processes.pop(request_id, None)
+            _cancelled_provider_requests.discard(request_id)
+        result_queue.close()
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=2)
+        process.close()
+
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 MAX_HISTORY_MESSAGES = 12
@@ -146,6 +216,7 @@ def chat():
         branch_mode = request.form.get('branch_mode') == 'true'
         parent_message_id = request.form.get('parent_message_id') or None
         source_message_id = request.form.get('source_message_id') or None
+        request_id = request.form.get('request_id') or None
         model_info = None  # Cesta modelu se nikdy nepřebírá od klienta.
         nahrany_soubor = request.files.get('file')
     else:
@@ -159,6 +230,7 @@ def chat():
         branch_mode = data.get('branch_mode', False)
         parent_message_id = data.get('parent_message_id')
         source_message_id = data.get('source_message_id')
+        request_id = data.get('request_id')
         model_info = None  # Cesta modelu se nikdy nepřebírá od klienta.
         nahrany_soubor = None
 
@@ -182,6 +254,10 @@ def chat():
         or len(source_message_id) > 128
     ):
         return jsonify({'odpoved': 'Neplatné ID původní zprávy.'}), 400
+    if request_id is not None and (
+        not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 128
+    ):
+        return jsonify({'odpoved': 'Neplatné ID požadavku.'}), 400
     if conversation_id is not None and (
         not isinstance(conversation_id, str) or not conversation_id.strip()
         or len(conversation_id) > 128
@@ -399,12 +475,12 @@ ODPOVED:"""
     memory_manager.uloz(f"Otazka: {dotaz}", zdroj="dotaz")
     zacatek_generovani = datetime.now()
     try:
-        odpoved = Providers.generuj(prompt, model_id)
+        odpoved, interrupted = _run_provider_request(prompt, model_id, request_id)
         if not isinstance(odpoved, str):
             odpoved = str(odpoved)
         failed = odpoved.lstrip().startswith("❌")
-        error_code = "provider_error" if failed else None
-        status = "failed" if failed else "completed"
+        status = "interrupted" if interrupted else ("failed" if failed else "completed")
+        error_code = "user_cancelled" if interrupted else ("provider_error" if failed else None)
     except Exception as e:
         print(f"[CHYBA] Generování odpovědi selhalo: {type(e).__name__}: {e}")
         odpoved = f"❌ Chyba při generování odpovědi ({type(e).__name__}). Uživatelský dotaz byl uložen."
@@ -452,6 +528,25 @@ def list_conversations():
         return jsonify({"error": str(exc)}), 400
 
 
+
+
+@chat_bp.route("/api/chat/cancel", methods=["POST"])
+def cancel_chat_request():
+    data = request.get_json(silent=True) or {}
+    request_id = data.get("request_id") if isinstance(data, dict) else None
+    if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 128:
+        return jsonify({"error": "Neplatné ID požadavku."}), 400
+    with _provider_process_lock:
+        process = _provider_processes.get(request_id)
+        if process is not None and not process.is_alive():
+            return jsonify({"error": "Požadavek už skončil."}), 409
+        _cancelled_provider_requests.add(request_id)
+        if process is not None:
+            process.terminate()
+    return jsonify({
+        "status": "cancelling",
+        "message": "Přerušení místního požadavku bylo přijato."
+    }), 202
 
 
 @chat_bp.route("/api/conversations/<conversation_id>/messages/<message_id>/retry", methods=["POST"])
@@ -512,14 +607,20 @@ ODPOVED:"""
             else "local" if model_id.startswith("lokalni_")
             else model_id
         )
+        request_data = request.get_json(silent=True) or {}
+        request_id = request_data.get("request_id") if isinstance(request_data, dict) else None
+        if request_id is not None and (
+            not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 128
+        ):
+            return jsonify({"error": "Neplatné ID požadavku."}), 400
         started = datetime.now()
         try:
-            answer = Providers.generuj(prompt, model_id)
+            answer, interrupted = _run_provider_request(prompt, model_id, request_id)
             if not isinstance(answer, str):
                 answer = str(answer)
             failed = answer.lstrip().startswith("❌")
-            status = "failed" if failed else "completed"
-            error_code = "provider_error" if failed else None
+            status = "interrupted" if interrupted else ("failed" if failed else "completed")
+            error_code = "user_cancelled" if interrupted else ("provider_error" if failed else None)
         except Exception as exc:
             print(f"[CHYBA] Opakované generování selhalo: {type(exc).__name__}: {exc}")
             answer = f"❌ Chyba při generování odpovědi ({type(exc).__name__})."
