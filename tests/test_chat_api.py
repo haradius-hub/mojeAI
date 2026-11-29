@@ -275,5 +275,54 @@ class ChatApiHistoryTests(unittest.TestCase):
         ).status_code, 200)
 
 
+    def test_delete_conversation_endpoint_removes_uploads_and_keeps_other_chats(self):
+        conversation = chat_route.conversation_manager.create_conversation("Smazat")
+        other = chat_route.conversation_manager.create_conversation("Ponechat")
+        message = chat_route.conversation_manager.add_message(
+            conversation["id"], "user", "Příloha"
+        )
+        chat_route.conversation_manager.add_message(
+            conversation["id"], "assistant", "Odpověď",
+            parent_message_id=message["id"],
+        )
+        chat_route.conversation_manager.add_message(
+            other["id"], "user", "Tento chat zůstane"
+        )
+
+        upload_dir = os.path.join(
+            chat_route.Config.DATA_DIR, "uploads", conversation["id"]
+        )
+        os.makedirs(upload_dir)
+        upload_path = os.path.join(upload_dir, "test.txt")
+        with open(upload_path, "w", encoding="utf-8") as uploaded:
+            uploaded.write("test")
+        relative_path = os.path.relpath(
+            upload_path, chat_route.Config.DATA_DIR
+        ).replace("\\", "/")
+        chat_route.conversation_manager.add_attachment(
+            message["id"], "test.txt", relative_path, "text/plain",
+            4, "a" * 64,
+        )
+
+        response = self.client.delete(
+            "/api/conversations/" + conversation["id"]
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["status"], "ok")
+        self.assertFalse(os.path.exists(upload_path))
+        self.assertFalse(os.path.exists(upload_dir))
+        with self.assertRaises(chat_route.ConversationError):
+            chat_route.conversation_manager.get_conversation(conversation["id"])
+        self.assertEqual(
+            chat_route.conversation_manager.get_conversation(other["id"])["messages"][0]["content"],
+            "Tento chat zůstane",
+        )
+
+    def test_delete_unknown_conversation_returns_404(self):
+        response = self.client.delete("/api/conversations/does-not-exist")
+        self.assertEqual(response.status_code, 404)
+
+
 if __name__ == "__main__":
     unittest.main()
