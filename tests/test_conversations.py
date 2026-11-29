@@ -101,6 +101,22 @@ class ConversationManagerTests(unittest.TestCase):
             self.manager.get_conversation("does-not-exist")
 
 
+    def test_rename_conversation_changes_only_title(self):
+        conversation = self.manager.create_conversation("Původní název")
+        message = self.manager.add_message(conversation["id"], "user", "Zachovat obsah")
+
+        renamed = self.manager.rename_conversation(conversation["id"], "  Nový název  ")
+
+        self.assertEqual(renamed["title"], "Nový název")
+        self.assertEqual(
+            self.manager.get_conversation(conversation["id"])["messages"][0]["id"],
+            message["id"],
+        )
+        with self.assertRaises(ConversationError):
+            self.manager.rename_conversation(conversation["id"], " " * 3)
+        with self.assertRaises(ConversationError):
+            self.manager.rename_conversation(conversation["id"], "x" * 201)
+
     def test_pinned_conversations_keep_user_order_when_activity_changes(self):
         bread = self.manager.create_conversation("Chléb")
         perfume = self.manager.create_conversation("Výroba parfémů")
