@@ -143,6 +143,8 @@ def chat():
         model_id = request.form.get('model', 'gemini')
         force_search = request.form.get('force_search') == 'true'
         conversation_id = request.form.get('conversation_id') or None
+        branch_mode = request.form.get('branch_mode') == 'true'
+        parent_message_id = request.form.get('parent_message_id') or None
         model_info = None  # Cesta modelu se nikdy nepřebírá od klienta.
         nahrany_soubor = request.files.get('file')
     else:
@@ -153,6 +155,8 @@ def chat():
         model_id = data.get('model', 'gemini')
         force_search = data.get('force_search', False)
         conversation_id = data.get('conversation_id') or None
+        branch_mode = data.get('branch_mode', False)
+        parent_message_id = data.get('parent_message_id')
         model_info = None  # Cesta modelu se nikdy nepřebírá od klienta.
         nahrany_soubor = None
 
@@ -162,6 +166,15 @@ def chat():
         return jsonify({'odpoved': 'Neplatný identifikátor modelu.'}), 400
     if not isinstance(force_search, bool):
         return jsonify({'odpoved': 'Neplatná hodnota force_search.'}), 400
+    if not isinstance(branch_mode, bool):
+        return jsonify({'odpoved': 'Neplatná hodnota branch_mode.'}), 400
+    if parent_message_id is not None and (
+        not isinstance(parent_message_id, str) or not parent_message_id.strip()
+        or len(parent_message_id) > 128
+    ):
+        return jsonify({'odpoved': 'Neplatné ID výchozí zprávy.'}), 400
+    if not branch_mode and parent_message_id is not None:
+        return jsonify({'odpoved': 'Výchozí zpráva vyžaduje režim nové větve.'}), 400
     if conversation_id is not None and (
         not isinstance(conversation_id, str) or not conversation_id.strip()
         or len(conversation_id) > 128
@@ -243,14 +256,22 @@ def chat():
     kontext = "\n".join(vzpominky) if vzpominky else "Zadne relevantni vzpominky."
 
     previous_messages = []
-    parent_message_id = None
     if conversation_id:
         try:
-            previous_messages = conversation_manager.get_recent_messages(
-                conversation_id, limit=MAX_HISTORY_MESSAGES
-            )
-            if previous_messages and previous_messages[-1].get("role") == "assistant":
-                parent_message_id = previous_messages[-1]["id"]
+            if branch_mode:
+                previous_messages = conversation_manager.get_message_chain(
+                    conversation_id, end_message_id=parent_message_id,
+                    limit=MAX_HISTORY_MESSAGES
+                )
+            else:
+                previous_messages = conversation_manager.get_recent_messages(
+                    conversation_id, limit=MAX_HISTORY_MESSAGES
+                )
+                parent_message_id = (
+                    previous_messages[-1]["id"]
+                    if previous_messages and previous_messages[-1].get("role") == "assistant"
+                    else None
+                )
         except ConversationError as exc:
             return jsonify({'odpoved': str(exc)}), 400
 
@@ -298,7 +319,8 @@ ODPOVED:"""
         )
         user_message = conversation_manager.add_message(
             conversation_id, "user", dotaz, parent_message_id=parent_message_id,
-            provider=provider, model=model_id
+            provider=provider, model=model_id,
+            usage_json=json.dumps({"force_search": force_search}, ensure_ascii=False)
         )
 
         if upload_bytes is not None:
@@ -383,6 +405,94 @@ def list_conversations():
     except (ValueError, ConversationError) as exc:
         return jsonify({"error": str(exc)}), 400
 
+
+
+
+@chat_bp.route("/api/conversations/<conversation_id>/messages/<message_id>/retry", methods=["POST"])
+def retry_message(conversation_id, message_id):
+    """Retry a saved user message without duplicating it or losing its attachments."""
+    try:
+        user_message = conversation_manager.get_message(message_id)
+        if user_message.get("conversation_id") != conversation_id or user_message.get("role") != "user":
+            return jsonify({"error": "Opakovat lze pouze uživatelskou zprávu z této konverzace."}), 400
+        config = Config.nacti()
+        model_id = user_message.get("model")
+        if not isinstance(model_id, str) or not model_id:
+            return jsonify({"error": "U původní zprávy není uložen model."}), 400
+        try:
+            metadata = json.loads(user_message.get("usage_json") or "{}")
+        except (TypeError, ValueError):
+            metadata = {}
+        force_search = bool(metadata.get("force_search", False))
+        history = conversation_manager.get_message_chain(
+            conversation_id, user_message.get("parent_message_id"),
+            limit=MAX_HISTORY_MESSAGES
+        )
+        history_info = _build_history_context(history)
+        attachment_parts = []
+        for attachment in user_message.get("attachments", []):
+            extracted = _saved_attachment_text(attachment)
+            if extracted:
+                attachment_parts.append(
+                    f"[Původně přiložený soubor: {attachment.get('original_name', 'soubor')}]\n{extracted}"
+                )
+        soubor_info = (
+            "\nOBSAH NAHRANÉHO SOUBORU:\n" + "\n\n".join(attachment_parts) + "\n"
+            if attachment_parts else ""
+        )
+        internet_info = ""
+        if force_search:
+            vysledky = hledej_na_internetu(user_message["content"])
+            internet_info = (
+                "\nDŮLEŽITÉ: Níže jsou výsledky vyhledávání na internetu. POUŽIJ JE ve své odpovědi.\n"
+                "VÝSLEDKY Z INTERNETU:\n" + vysledky + "\n"
+            )
+        vzpominky = memory_manager.hledej(
+            user_message["content"], pocet=config.get("max_vzpominek", 5)
+        )
+        kontext = "\n".join(vzpominky) if vzpominky else "Zadne relevantni vzpominky."
+        prompt = f"""{config.get('system_prompt')}
+Aktualni datum a cas: {datetime.now().strftime("%d.%m.%Y %H:%M")}
+PAMET:
+{kontext}
+{internet_info}
+PŘEDCHOZÍ PRŮBĚH KONVERZACE:
+{history_info}
+{soubor_info}
+OTAZKA: {user_message["content"]}
+ODPOVED:"""
+        provider = user_message.get("provider") or (
+            "ollama" if model_id.startswith("ollama/")
+            else "local" if model_id.startswith("lokalni_")
+            else model_id
+        )
+        started = datetime.now()
+        try:
+            answer = Providers.generuj(prompt, model_id)
+            if not isinstance(answer, str):
+                answer = str(answer)
+            failed = answer.lstrip().startswith("❌")
+            status = "failed" if failed else "completed"
+            error_code = "provider_error" if failed else None
+        except Exception as exc:
+            print(f"[CHYBA] Opakované generování selhalo: {type(exc).__name__}: {exc}")
+            answer = f"❌ Chyba při generování odpovědi ({type(exc).__name__})."
+            status = "failed"
+            error_code = type(exc).__name__[:200]
+        assistant_message = conversation_manager.add_message(
+            conversation_id, "assistant", answer,
+            parent_message_id=user_message["id"], provider=provider,
+            model=model_id, status=status, error_code=error_code,
+            duration_ms=max(0, int((datetime.now() - started).total_seconds() * 1000))
+        )
+        memory_manager.uloz(f"Odpoved: {answer}", zdroj="odpoved")
+        return jsonify({
+            "odpoved": answer, "conversation_id": conversation_id,
+            "user_message_id": user_message["id"],
+            "assistant_message_id": assistant_message["id"], "status": status
+        })
+    except ConversationError as exc:
+        return jsonify({"error": str(exc)}), 404
 
 @chat_bp.route("/api/conversations/<conversation_id>", methods=["GET"])
 def get_conversation(conversation_id):
