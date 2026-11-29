@@ -145,6 +145,7 @@ def chat():
         conversation_id = request.form.get('conversation_id') or None
         branch_mode = request.form.get('branch_mode') == 'true'
         parent_message_id = request.form.get('parent_message_id') or None
+        source_message_id = request.form.get('source_message_id') or None
         model_info = None  # Cesta modelu se nikdy nepřebírá od klienta.
         nahrany_soubor = request.files.get('file')
     else:
@@ -157,6 +158,7 @@ def chat():
         conversation_id = data.get('conversation_id') or None
         branch_mode = data.get('branch_mode', False)
         parent_message_id = data.get('parent_message_id')
+        source_message_id = data.get('source_message_id')
         model_info = None  # Cesta modelu se nikdy nepřebírá od klienta.
         nahrany_soubor = None
 
@@ -173,8 +175,13 @@ def chat():
         or len(parent_message_id) > 128
     ):
         return jsonify({'odpoved': 'Neplatné ID výchozí zprávy.'}), 400
-    if not branch_mode and parent_message_id is not None:
+    if not branch_mode and (parent_message_id is not None or source_message_id is not None):
         return jsonify({'odpoved': 'Výchozí zpráva vyžaduje režim nové větve.'}), 400
+    if source_message_id is not None and (
+        not isinstance(source_message_id, str) or not source_message_id.strip()
+        or len(source_message_id) > 128
+    ):
+        return jsonify({'odpoved': 'Neplatné ID původní zprávy.'}), 400
     if conversation_id is not None and (
         not isinstance(conversation_id, str) or not conversation_id.strip()
         or len(conversation_id) > 128
@@ -256,6 +263,30 @@ def chat():
     kontext = "\n".join(vzpominky) if vzpominky else "Zadne relevantni vzpominky."
 
     previous_messages = []
+    source_message = None
+    if source_message_id:
+        if not conversation_id or not branch_mode or upload_bytes is not None:
+            return jsonify({'odpoved': 'Původní přílohy lze převzít pouze při úpravě zprávy v existujícím chatu.'}), 400
+        try:
+            source_message = conversation_manager.get_message(source_message_id)
+            if (
+                source_message.get("conversation_id") != conversation_id
+                or source_message.get("role") != "user"
+                or source_message.get("parent_message_id") != parent_message_id
+            ):
+                return jsonify({'odpoved': 'Původní zpráva neodpovídá zvolené větvi konverzace.'}), 400
+            copied_text = []
+            for attachment in source_message.get("attachments", []):
+                extracted = _saved_attachment_text(attachment)
+                if extracted:
+                    copied_text.append(
+                        f"[Původně přiložený soubor: {attachment.get('original_name', 'soubor')}]\\n{extracted}"
+                    )
+            if copied_text:
+                text_ze_souboru = "\\n\\n".join(copied_text)
+        except ConversationError as exc:
+            return jsonify({'odpoved': str(exc)}), 400
+
     if conversation_id:
         try:
             if branch_mode:
@@ -322,6 +353,14 @@ ODPOVED:"""
             provider=provider, model=model_id,
             usage_json=json.dumps({"force_search": force_search}, ensure_ascii=False)
         )
+
+        if source_message is not None:
+            for attachment in source_message.get("attachments", []):
+                conversation_manager.add_attachment(
+                    user_message["id"], attachment["original_name"],
+                    attachment["storage_path"], attachment.get("mime_type"),
+                    attachment["size_bytes"], attachment["sha256"]
+                )
 
         if upload_bytes is not None:
             upload_dir = os.path.join(Config.DATA_DIR, "uploads", conversation_id)
