@@ -536,7 +536,7 @@ chatDropZone.addEventListener('drop', event => {
 });
 
 // ====== ODESLÁNÍ ZPRÁVY ======
-async function poslatDotaz() {
+async function poslatDotaz(options = {}) {
     const input = document.getElementById('userInput');
     let dotaz = input.value.trim();
     
@@ -574,6 +574,10 @@ async function poslatDotaz() {
     formData.append('model', model);
     formData.append('force_search', force_search);
     if (aktivniKonverzaceId) formData.append('conversation_id', aktivniKonverzaceId);
+    if (options.branchMode) {
+        formData.append('branch_mode', 'true');
+        if (options.parentMessageId) formData.append('parent_message_id', options.parentMessageId);
+    }
     if (souborKOdeslani) formData.append('file', souborKOdeslani);
 
     vybranySoubor = null;
@@ -600,26 +604,16 @@ async function poslatDotaz() {
             throw new Error(data.odpoved || `Server vrátil chybu HTTP ${res.status}`);
         }
 
-        // Zpracování odpovědi - barevné odlišení přemýšlení
-        let htmlOdpoved = marked.parse(data.odpoved);
+        if (data.conversation_id) await otevriKonverzaci(data.conversation_id);
+        document.getElementById('statusText').textContent =
+            data.status === 'failed' ? '❌ Odpověď se nepodařila' : '✅ Hotovo';
+        nactiPamet();
+        await nactiKonverzace();
         
         // Detekce typických vzorů "přemýšlení"
         // 1. Bloky mezi OTAZKA: a ODPOVED:
         // 2. Věty začínající slovy Nyní, Znovu, Analýza, Rozbor, Tato odpověď, Při tvorbě
-        htmlOdpoved = htmlOdpoved.replace(
-            /(OTAZKA:[\s\S]*?)(?=ODPOVED:|$)/g,
-            '<span class="thinking">$1</span>'
-        );
-        htmlOdpoved = htmlOdpoved.replace(
-            /(Nyní[\s\S]*?)(?=ODPOVED:|$)/g,
-            '<span class="thinking">$1</span>'
-        );
-        
-        messages.insertAdjacentHTML('beforeend', `<div class="message assistant">${htmlOdpoved}<span class="time">${new Date().toLocaleTimeString()}</span></div>`);
-        messages.scrollTop = messages.scrollHeight;
-        document.getElementById('statusText').textContent = '✅ Hotovo';
-        nactiPamet();
-        await nactiKonverzace();
+
     } catch (err) {
         messages.insertAdjacentHTML('beforeend', `<div class="message assistant" style="color:#f85149;">❌ Chyba: ${escapeHtml(err.message)}</div>`);
         document.getElementById('statusText').textContent = '❌ Chyba';
@@ -839,6 +833,49 @@ async function ulozPoradiPripnutych() {
     }
 }
 
+async function upravAZnovu(originalText, parentMessageId) {
+    const upravenyText = prompt(
+        "Uprav původní dotaz. Původní zpráva zůstane zachována:",
+        originalText
+    );
+    if (upravenyText === null) return;
+    if (!upravenyText.trim()) {
+        zobrazToast("Dotaz nesmí být prázdný.", true);
+        return;
+    }
+    if (probihaOdesilaniDotazu) return;
+    document.getElementById("userInput").value = upravenyText;
+    await poslatDotaz({ branchMode: true, parentMessageId: parentMessageId || null });
+}
+
+async function opakujPozadavek(conversationId, userMessageId) {
+    if (probihaOdesilaniDotazu) {
+        zobrazToast("Počkej na dokončení právě probíhajícího požadavku.", true);
+        return;
+    }
+    if (!confirm("Znovu odeslat původní požadavek? Použije se uložený text, model i původní přílohy.")) return;
+    probihaOdesilaniDotazu = true;
+    document.getElementById("statusText").textContent = "↻ Opakuji požadavek…";
+    try {
+        const res = await fetch(
+            "/api/conversations/" + encodeURIComponent(conversationId) +
+            "/messages/" + encodeURIComponent(userMessageId) + "/retry",
+            { method: "POST" }
+        );
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || data.odpoved || "HTTP " + res.status);
+        await otevriKonverzaci(conversationId);
+        document.getElementById("statusText").textContent =
+            data.status === "failed" ? "❌ Opakování selhalo" : "✅ Opakování dokončeno";
+        nactiPamet();
+    } catch (error) {
+        zobrazToast("Požadavek se nepodařilo zopakovat: " + error.message, true);
+        document.getElementById("statusText").textContent = "❌ Chyba";
+    } finally {
+        probihaOdesilaniDotazu = false;
+    }
+}
+
 async function otevriKonverzaci(conversationId) {
     try {
         const res = await fetch("/api/conversations/" + encodeURIComponent(conversationId), {
@@ -866,6 +903,26 @@ async function otevriKonverzaci(conversationId) {
                 link.setAttribute("download", attachment.original_name);
                 wrapper.appendChild(link);
             });
+
+            if (message.role === "user") {
+                const edit = document.createElement("button");
+                edit.type = "button";
+                edit.className = "message-action";
+                edit.textContent = "✎ Upravit a odeslat znovu";
+                edit.addEventListener("click", () => upravAZnovu(
+                    message.content || "", message.parent_message_id
+                ));
+                wrapper.appendChild(edit);
+            } else if (message.role === "assistant" && message.status === "failed") {
+                const retry = document.createElement("button");
+                retry.type = "button";
+                retry.className = "message-action retry";
+                retry.textContent = "↻ Opakovat požadavek";
+                retry.addEventListener("click", () => opakujPozadavek(
+                    conversationId, message.parent_message_id
+                ));
+                wrapper.appendChild(retry);
+            }
 
             const time = document.createElement("span");
             time.className = "time";
