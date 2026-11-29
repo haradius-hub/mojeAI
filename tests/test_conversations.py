@@ -184,5 +184,43 @@ class ConversationManagerTests(unittest.TestCase):
         )
 
 
+    def test_delete_conversation_removes_its_messages_and_attachments_only(self):
+        first = self.manager.create_conversation("Smazat")
+        second = self.manager.create_conversation("Ponechat")
+        user = self.manager.add_message(first["id"], "user", "Otázka")
+        self.manager.add_message(
+            first["id"], "assistant", "Odpověď", parent_message_id=user["id"]
+        )
+        self.manager.add_attachment(
+            user["id"], "poznamky.txt", "uploads/" + first["id"] + "/poznamky.txt",
+            "text/plain", 5, "a" * 64,
+        )
+        self.manager.add_message(second["id"], "user", "Zachovat")
+
+        paths = self.manager.delete_conversation(first["id"])
+
+        self.assertEqual(paths, ["uploads/" + first["id"] + "/poznamky.txt"])
+        with self.assertRaises(ConversationError):
+            self.manager.get_conversation(first["id"])
+        remaining = self.manager.get_conversation(second["id"])
+        self.assertEqual(
+            [message["content"] for message in remaining["messages"]],
+            ["Zachovat"],
+        )
+        with sqlite3.connect(self.db_path) as db:
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM attachments WHERE message_id IN "
+                    "(SELECT id FROM messages WHERE conversation_id = ?)",
+                    (first["id"],),
+                ).fetchone()[0],
+                0,
+            )
+
+    def test_delete_missing_conversation_is_reported(self):
+        with self.assertRaises(ConversationError):
+            self.manager.delete_conversation("does-not-exist")
+
+
 if __name__ == "__main__":
     unittest.main()
