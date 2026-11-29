@@ -75,6 +75,33 @@ class ChatApiHistoryTests(unittest.TestCase):
         chat_route.Config.DATA_DIR = self.original_data_dir
         self.temp_dir.cleanup()
 
+    def test_retry_reuses_original_user_message_without_duplicate(self):
+        with patch.object(chat_route.Providers, "generuj",
+                          side_effect=["❌ Chyba Gemini: service unavailable", "Odpověď po opakování"]):
+            first = self.client.post("/api/chat", json={"dotaz": "Původní dotaz", "model": "gemini"})
+            data = first.get_json()
+            retry_response = self.client.post(
+                "/api/conversations/" + data["conversation_id"] +
+                "/messages/" + data["user_message_id"] + "/retry"
+            )
+        self.assertEqual(retry_response.status_code, 200)
+        self.assertEqual(retry_response.get_json()["status"], "completed")
+        loaded = chat_route.conversation_manager.get_conversation(data["conversation_id"])
+        self.assertEqual([m["role"] for m in loaded["messages"]], ["user", "assistant", "assistant"])
+
+    def test_branch_request_uses_only_selected_ancestor_history(self):
+        with patch.object(chat_route.Providers, "generuj", return_value="Odpověď") as generate:
+            first = self.client.post("/api/chat", json={"dotaz": "Původní otázka", "model": "gemini"})
+            cid = first.get_json()["conversation_id"]
+            branch = self.client.post("/api/chat", json={
+                "dotaz": "Upravená otázka", "model": "gemini", "conversation_id": cid,
+                "branch_mode": True, "parent_message_id": None
+            })
+        self.assertEqual(branch.status_code, 200)
+        prompt = generate.call_args.args[0]
+        self.assertIn("OTAZKA: Upravená otázka", prompt)
+        self.assertNotIn("Původní otázka", prompt)
+
     def test_first_and_followup_requests_are_saved_as_one_message_chain(self):
         with patch.object(
             chat_route.Providers, "generuj",
