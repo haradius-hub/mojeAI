@@ -93,6 +93,18 @@ def zobraz_pamet():
     return jsonify(memory_manager.ziskej_posledni(30))
 
 
+@memory_bp.route('/api/pamet/reindex', methods=['POST'])
+def preindexovat_pamet():
+    try:
+        pocet = memory_manager.preindexuj()
+        return jsonify({'status': 'ok', 'pocet': pocet,
+                        'zprava': f'Paměť byla přepočítána ({pocet} záznamů).'})
+    except Exception as exc:
+        print(f'[CHYBA] Přepočet embeddingů: {type(exc).__name__}: {exc}')
+        return jsonify({'status': 'error',
+                        'zprava': f'Přepočet paměti selhal: {type(exc).__name__}: {exc}'}), 500
+
+
 @memory_bp.route('/api/vybrat-slozku', methods=['GET'])
 def vybrat_slozku():
     try:
