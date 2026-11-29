@@ -658,6 +658,33 @@ function novyChat() {
     nactiKonverzace();
 }
 
+async function prejmenujKonverzaci(conversationId, currentTitle) {
+    const novyNazev = prompt("Zadej nový název chatu:", currentTitle || "");
+    if (novyNazev === null) return;
+    const title = novyNazev.trim();
+    if (!title) {
+        zobrazToast("Název chatu nesmí být prázdný.", true);
+        return;
+    }
+    if (title.length > 200) {
+        zobrazToast("Název chatu může mít nejvýše 200 znaků.", true);
+        return;
+    }
+    try {
+        const res = await fetch("/api/conversations/" + encodeURIComponent(conversationId), {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "HTTP " + res.status);
+        await nactiKonverzace();
+        zobrazToast("Název chatu byl změněn.");
+    } catch (error) {
+        zobrazToast("Chat se nepodařilo přejmenovat: " + error.message, true);
+    }
+}
+
 async function smazKonverzaci(conversationId, title) {
     if (probihaOdesilaniDotazu && aktivniKonverzaceId === conversationId) {
         zobrazToast("Tento chat se právě používá. Počkej na dokončení odpovědi.", true);
@@ -712,6 +739,16 @@ function vytvorPolozkuKonverzace(conversation, pinned) {
     pin.setAttribute("aria-label", pin.title);
     pin.addEventListener("click", () => zmenPripnuti(conversation.id, !pinned));
 
+    const rename = document.createElement("button");
+    rename.type = "button";
+    rename.className = "conversation-rename";
+    rename.textContent = "✎";
+    rename.title = "Přejmenovat chat";
+    rename.setAttribute("aria-label", "Přejmenovat chat " + (conversation.title || "Nová konverzace"));
+    rename.addEventListener("click", () => prejmenujKonverzaci(
+        conversation.id, conversation.title
+    ));
+
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "conversation-delete";
@@ -722,7 +759,7 @@ function vytvorPolozkuKonverzace(conversation, pinned) {
         conversation.id, conversation.title
     ));
 
-    item.append(open, pin, remove);
+    item.append(open, pin, rename, remove);
     if (pinned) {
         const order = document.createElement("span");
         order.className = "conversation-order";
