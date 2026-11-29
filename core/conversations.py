@@ -275,6 +275,22 @@ class ConversationManager:
             ) from exc
         return attachment_id
 
+    def rename_conversation(self, conversation_id, title):
+        """Set a user-defined title without changing conversation messages."""
+        conversation_id = self._validate_id(conversation_id, "konverzace")
+        title = self._validate_text(title, "název konverzace", 200)
+        title = title.strip()
+        if not title:
+            raise ConversationError("Název konverzace nesmí být prázdný.")
+        with self._connect() as db:
+            cursor = db.execute(
+                "UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?",
+                (title, self._now(), conversation_id),
+            )
+            if cursor.rowcount == 0:
+                raise ConversationError("Konverzace nebyla nalezena.")
+        return self.get_conversation(conversation_id, include_messages=False)
+
     def set_pinned(self, conversation_id, pinned):
         conversation_id = self._validate_id(conversation_id, "konverzace")
         if not isinstance(pinned, bool):
