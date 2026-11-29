@@ -165,11 +165,13 @@ function nactiVyberEmbeddingModelu(data) {
     if (!modely.length) {
         select.add(new Option('❌ Nenalezen žádný embeddingový model', ''));
         select.disabled = true;
+        document.getElementById('reindexMemoryButton').disabled = true;
         status.textContent = 'Vlož soubor .gguf do modely/auxiliary/embeddings/ a restartuj aplikaci.';
         return;
     }
 
     select.disabled = false;
+    document.getElementById('reindexMemoryButton').disabled = false;
     modely.forEach(model => {
         const velikost = model.velikost ? ' (' + (model.velikost / (1024 ** 3)).toFixed(2) + ' GB)' : '';
         select.add(new Option(model.nazev + velikost, model.id));
@@ -178,7 +180,8 @@ function nactiVyberEmbeddingModelu(data) {
     select.value = modely.some(model => model.id === vychozi) ? vychozi : modely[0].id;
     status.textContent = select.value === vychozi
         ? 'Zvolený model se používá pro nové zápisy a vyhledávání v paměti.'
-        : 'Uložený model nebyl nalezen. Vyber dostupný model.';
+        : 'Uložený model nebyl nalezen. Nastavuji první dostupný model.';
+    if (select.value !== vychozi) ulozEmbeddingModel();
 }
 
 async function ulozEmbeddingModel() {
