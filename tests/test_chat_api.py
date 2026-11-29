@@ -262,6 +262,53 @@ class ChatApiHistoryTests(unittest.TestCase):
         self.assertIn("Pamatuji si soubor.", second_prompt)
         self.assertIn("PŘEDCHOZÍ PRŮBĚH KONVERZACE", second_prompt)
 
+    def test_multiple_uploaded_files_are_parsed_saved_and_linked_to_one_message(self):
+        with patch.object(
+            chat_route.Providers, "generuj", return_value="Zpracoval jsem oba soubory."
+        ) as generate:
+            response = self.client.post(
+                "/api/chat",
+                data={
+                    "dotaz": "Porovnej oba soubory",
+                    "model": "gemini",
+                    "files": [
+                        (io.BytesIO(b"Obsah prvniho souboru"), "prvni.txt"),
+                        (io.BytesIO(b"Obsah druheho souboru"), "druhy.md"),
+                    ],
+                },
+                content_type="multipart/form-data",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        prompt = generate.call_args.args[0]
+        self.assertIn("Obsah prvniho souboru", prompt)
+        self.assertIn("Obsah druheho souboru", prompt)
+        conversation = chat_route.conversation_manager.get_conversation(
+            response.get_json()["conversation_id"]
+        )
+        user_message = conversation["messages"][0]
+        self.assertEqual(
+            [item["original_name"] for item in user_message["attachments"]],
+            ["prvni.txt", "druhy.md"],
+        )
+        for attachment in user_message["attachments"]:
+            stored = os.path.join(
+                chat_route.Config.DATA_DIR, attachment["storage_path"]
+            )
+            self.assertTrue(os.path.isfile(stored))
+
+    def test_upload_rejects_more_than_ten_files(self):
+        files = [
+            (io.BytesIO(f"Soubor {index}".encode("utf-8")), f"soubor{index}.txt")
+            for index in range(11)
+        ]
+        response = self.client.post(
+            "/api/chat",
+            data={"dotaz": "Příliš mnoho souborů", "model": "gemini", "files": files},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 413)
+
     def test_uploaded_file_is_persisted_and_linked_to_user_message(self):
         html_source = "<html><body><h1>Trvalý soubor</h1></body></html>"
         with patch.object(
