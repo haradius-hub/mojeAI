@@ -75,6 +75,20 @@ class ChatApiHistoryTests(unittest.TestCase):
         chat_route.Config.DATA_DIR = self.original_data_dir
         self.temp_dir.cleanup()
 
+    def test_cancel_requested_before_worker_starts_marks_message_interrupted(self):
+        request_id = "cancel-before-start-test"
+        cancel = self.client.post("/api/chat/cancel", json={"request_id": request_id})
+        self.assertEqual(cancel.status_code, 202)
+        with patch.object(chat_route.Providers, "generuj") as generate:
+            response = self.client.post("/api/chat", json={
+                "dotaz": "Přerušit ještě před startem",
+                "model": "gemini",
+                "request_id": request_id,
+            })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["status"], "interrupted")
+        generate.assert_not_called()
+
     def test_retry_reuses_original_user_message_without_duplicate(self):
         with patch.object(chat_route.Providers, "generuj",
                           side_effect=["❌ Chyba Gemini: service unavailable", "Odpověď po opakování"]):
