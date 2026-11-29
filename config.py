@@ -8,18 +8,50 @@ class Config:
     API_KLICE_DIR = os.path.join(BASE_DIR, "api_klic")
     DATA_DIR = os.path.join(BASE_DIR, "data")
     MODELY_DIR = os.path.join(BASE_DIR, "modely")
+    AUXILIARY_MODELS_DIR = os.path.join(MODELY_DIR, "auxiliary")
+    EMBEDDINGS_DIR = os.path.join(AUXILIARY_MODELS_DIR, "embeddings")
     CONFIG_FILE = os.path.join(BASE_DIR, "config.json")
 
     @classmethod
     def init_dirs(cls):
-        for path in [cls.PAMET_DIR, cls.API_KLICE_DIR, cls.DATA_DIR, cls.MODELY_DIR]:
+        for path in [cls.PAMET_DIR, cls.API_KLICE_DIR, cls.DATA_DIR, cls.MODELY_DIR,
+                     cls.AUXILIARY_MODELS_DIR, cls.EMBEDDINGS_DIR]:
             os.makedirs(path, exist_ok=True)
+
+        # Zachovej existující instalace: starý Nomic soubor přesuň do nové
+        # oddělené složky pouze tehdy, pokud tam ještě není.
+        legacy_model = os.path.join(cls.MODELY_DIR, "nomic-embed-text-v1.5.Q8_0.gguf")
+        new_model = os.path.join(cls.EMBEDDINGS_DIR, os.path.basename(legacy_model))
+        if os.path.isfile(legacy_model) and not os.path.exists(new_model):
+            try:
+                os.replace(legacy_model, new_model)
+            except OSError:
+                pass
+
+    @classmethod
+    def dostupne_embedding_modely(cls):
+        cls.init_dirs()
+        modely = []
+        for root in (cls.EMBEDDINGS_DIR, cls.MODELY_DIR):
+            if not os.path.isdir(root):
+                continue
+            for nazev in sorted(os.listdir(root)):
+                cesta = os.path.join(root, nazev)
+                if (os.path.isfile(cesta) and nazev.lower().endswith(".gguf")
+                        and "mmproj" not in nazev.lower()):
+                    modely.append({"id": nazev, "nazev": nazev,
+                                   "cesta": cesta, "velikost": os.path.getsize(cesta)})
+        unikatni = {}
+        for model in modely:
+            unikatni.setdefault(model["id"], model)
+        return list(unikatni.values())
 
     @classmethod
     def nacti(cls):
         vychozi = {
             "system_prompt": "Jsi užitečný asistent. Odpovídej česky, stručně a výstižně. Používej přirozenou češtinu bez zbytečných formalit.",
             "vychozi_model": "gemini",
+            "embedding_model": "nomic-embed-text-v1.5.Q8_0.gguf",
             "pristupne_slozky": [],
             "internet": False,
             "smart_search": True,
