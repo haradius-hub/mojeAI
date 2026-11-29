@@ -3,6 +3,7 @@ let dostupneModely = [];
 let vybranySoubor = null;
 // ID aktuální konverzace; po obnovení stránky se zatím začne nový chat.
 let aktivniKonverzaceId = null;
+let aktivniRequestId = null;
 let probihaOdesilaniDotazu = false;
 
 function zobrazToast(zprava, error = false) {
@@ -577,6 +578,8 @@ async function poslatDotaz(options = {}) {
     document.getElementById('statusText').textContent = '⏳ Přemýšlím...';
     
     const formData = new FormData();
+    aktivniRequestId = crypto.randomUUID();
+    formData.append('request_id', aktivniRequestId);
     formData.append('dotaz', dotaz);
     formData.append('model', model);
     formData.append('force_search', force_search);
@@ -598,6 +601,8 @@ async function poslatDotaz(options = {}) {
         tlacitkoOdeslat.disabled = true;
         tlacitkoOdeslat.textContent = '⏳ Odesílám…';
     }
+    const tlacitkoZastavit = document.getElementById("stopRequestButton");
+    if (tlacitkoZastavit) tlacitkoZastavit.hidden = false;
 
     try {
         const res = await fetch('/api/chat', {
@@ -614,7 +619,8 @@ async function poslatDotaz(options = {}) {
 
         if (data.conversation_id) await otevriKonverzaci(data.conversation_id);
         document.getElementById('statusText').textContent =
-            data.status === 'failed' ? '❌ Odpověď se nepodařila' : '✅ Hotovo';
+            data.status === 'interrupted' ? '⏹ Požadavek přerušen' :
+            (data.status === 'failed' ? '❌ Odpověď se nepodařila' : '✅ Hotovo');
         nactiPamet();
         await nactiKonverzace();
         
@@ -628,6 +634,8 @@ async function poslatDotaz(options = {}) {
         zobrazToast(err.message || '❌ Chyba komunikace se serverem', true);
     } finally {
         probihaOdesilaniDotazu = false;
+        aktivniRequestId = null;
+        if (tlacitkoZastavit) tlacitkoZastavit.hidden = true;
         if (tlacitkoOdeslat) {
             tlacitkoOdeslat.disabled = false;
             tlacitkoOdeslat.textContent = puvodniTextTlacitka;
@@ -866,6 +874,27 @@ async function upravAZnovu(message) {
     });
 }
 
+async function zastavPozadavek() {
+    if (!aktivniRequestId) return;
+    const button = document.getElementById("stopRequestButton");
+    if (button) button.disabled = true;
+    document.getElementById("statusText").textContent = "⏹ Přerušuju požadavek…";
+    try {
+        const res = await fetch("/api/chat/cancel", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ request_id: aktivniRequestId })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "HTTP " + res.status);
+        document.getElementById("statusText").textContent = "⏹ Přerušení požadavku přijato…";
+    } catch (error) {
+        zobrazToast("Požadavek se nepodařilo přerušit: " + error.message, true);
+    } finally {
+        if (button) button.disabled = false;
+    }
+}
+
 async function opakujPozadavek(conversationId, userMessageId) {
     if (probihaOdesilaniDotazu) {
         zobrazToast("Počkej na dokončení právě probíhajícího požadavku.", true);
@@ -873,24 +902,34 @@ async function opakujPozadavek(conversationId, userMessageId) {
     }
     if (!confirm("Znovu odeslat původní požadavek? Použije se uložený text, model i původní přílohy.")) return;
     probihaOdesilaniDotazu = true;
+    aktivniRequestId = crypto.randomUUID();
     document.getElementById("statusText").textContent = "↻ Opakuji požadavek…";
+    const stopButton = document.getElementById("stopRequestButton");
+    if (stopButton) stopButton.hidden = false;
     try {
         const res = await fetch(
             "/api/conversations/" + encodeURIComponent(conversationId) +
             "/messages/" + encodeURIComponent(userMessageId) + "/retry",
-            { method: "POST" }
+            {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ request_id: aktivniRequestId })
+            }
         );
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || data.odpoved || "HTTP " + res.status);
         await otevriKonverzaci(conversationId);
         document.getElementById("statusText").textContent =
-            data.status === "failed" ? "❌ Opakování selhalo" : "✅ Opakování dokončeno";
+            data.status === "interrupted" ? "⏹ Požadavek přerušen" :
+            (data.status === "failed" ? "❌ Opakování selhalo" : "✅ Opakování dokončeno");
         nactiPamet();
     } catch (error) {
         zobrazToast("Požadavek se nepodařilo zopakovat: " + error.message, true);
         document.getElementById("statusText").textContent = "❌ Chyba";
     } finally {
         probihaOdesilaniDotazu = false;
+        aktivniRequestId = null;
+        if (stopButton) stopButton.hidden = true;
     }
 }
 
@@ -929,7 +968,7 @@ async function otevriKonverzaci(conversationId) {
                 edit.textContent = "✎ Upravit a odeslat znovu";
                 edit.addEventListener("click", () => upravAZnovu(message));
                 wrapper.appendChild(edit);
-            } else if (message.role === "assistant" && message.status === "failed") {
+            } else if (message.role === "assistant" && (message.status === "failed" || message.status === "interrupted")) {
                 const retry = document.createElement("button");
                 retry.type = "button";
                 retry.className = "message-action retry";
