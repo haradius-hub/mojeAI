@@ -354,6 +354,40 @@ class ConversationManager:
             return dict(row)
 
 
+    def delete_conversation(self, conversation_id):
+        """Delete one conversation and return its managed attachment paths."""
+        conversation_id = self._validate_id(conversation_id, "konverzace")
+        with self._connect() as db:
+            exists = db.execute(
+                "SELECT 1 FROM conversations WHERE id = ?",
+                (conversation_id,),
+            ).fetchone()
+            if exists is None:
+                raise ConversationError("Konverzace nebyla nalezena.")
+
+            storage_paths = [
+                row["storage_path"] for row in db.execute("""
+                    SELECT a.storage_path
+                    FROM attachments a
+                    JOIN messages m ON m.id = a.message_id
+                    WHERE m.conversation_id = ?
+                """, (conversation_id,)).fetchall()
+            ]
+
+            # Remove self-references first; the message table intentionally uses
+            # RESTRICT for parent links so that individual messages cannot be
+            # deleted while descendants still refer to them.
+            db.execute(
+                "UPDATE messages SET parent_message_id = NULL WHERE conversation_id = ?",
+                (conversation_id,),
+            )
+            db.execute(
+                "DELETE FROM conversations WHERE id = ?",
+                (conversation_id,),
+            )
+        return storage_paths
+
+
     def get_recent_messages(self, conversation_id, limit=12):
         """Return a bounded chronological tail with attachment metadata."""
         conversation_id = self._validate_id(conversation_id, "konverzace")
