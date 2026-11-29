@@ -100,6 +100,8 @@ def _run_provider_request(prompt, model_id, request_id=None):
 
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_TOTAL_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_UPLOAD_COUNT = 10
 MAX_HISTORY_MESSAGES = 12
 MAX_HISTORY_CHARS = 24000
 
@@ -230,7 +232,7 @@ def chat():
         source_message_id = request.form.get('source_message_id') or None
         request_id = request.form.get('request_id') or None
         model_info = None  # Cesta modelu se nikdy nepřebírá od klienta.
-        nahrany_soubor = request.files.get('file')
+        nahrane_soubory = [soubor for soubor in (request.files.getlist('files') + request.files.getlist('file')) if soubor and soubor.filename]
     else:
         data = request.get_json(silent=True) or {}
         if not isinstance(data, dict):
@@ -244,7 +246,7 @@ def chat():
         source_message_id = data.get('source_message_id')
         request_id = data.get('request_id')
         model_info = None  # Cesta modelu se nikdy nepřebírá od klienta.
-        nahrany_soubor = None
+        nahrane_soubory = []
 
     if not isinstance(dotaz, str) or len(dotaz) > 20000:
         return jsonify({'odpoved': 'Dotaz musí být text do 20 000 znaků.'}), 400
@@ -275,31 +277,38 @@ def chat():
         or len(conversation_id) > 128
     ):
         return jsonify({'odpoved': 'Neplatné ID konverzace.'}), 400
-    if not dotaz and not nahrany_soubor:
+    if not dotaz and not nahrane_soubory:
         return jsonify({'odpoved': 'Prosim napis otazku nebo nahraj soubor.'})
 
-    text_ze_souboru = ""
-    upload_bytes = None
-    upload_original_name = None
-    upload_mime_type = None
-    upload_extension = None
-    if nahrany_soubor:
+    if len(nahrane_soubory) > MAX_UPLOAD_COUNT:
+        return jsonify({'odpoved': f'Lze přiložit nejvýše {MAX_UPLOAD_COUNT} souborů najednou.'}), 413
+
+    text_casti_souboru = []
+    upload_items = []
+    celkova_velikost = 0
+    povolene_pripony = {
+        '.pdf', '.txt', '.md', '.py', '.csv', '.htm', '.html', '.css', '.js',
+        '.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp'
+    }
+
+    for nahrany_soubor in nahrane_soubory:
         puvodni_nazev = secure_filename(nahrany_soubor.filename or '')
         pripona = os.path.splitext(puvodni_nazev)[1].lower()
-        povolene_pripony = {
-            '.pdf', '.txt', '.md', '.py', '.csv', '.htm', '.html', '.css', '.js',
-            '.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp'
-        }
         if pripona not in povolene_pripony:
-            return jsonify({'odpoved': 'Nepodporovaný typ souboru.'}), 400
+            return jsonify({'odpoved': f'Nepodporovaný typ souboru: {puvodni_nazev or "soubor"}.'}), 400
+
         temp_file = tempfile.NamedTemporaryFile(prefix='mojeai_', suffix=pripona, delete=False)
         cesta = temp_file.name
         temp_file.close()
         try:
             nahrany_soubor.save(cesta)
             upload_size = os.path.getsize(cesta)
+            celkova_velikost += upload_size
             if upload_size > MAX_UPLOAD_BYTES:
-                return jsonify({'odpoved': 'Soubor překračuje limit 25 MB.'}), 413
+                return jsonify({'odpoved': f'Soubor {puvodni_nazev} překračuje limit 25 MB.'}), 413
+            if celkova_velikost > MAX_TOTAL_UPLOAD_BYTES:
+                return jsonify({'odpoved': 'Celková velikost příloh překračuje limit 50 MB.'}), 413
+
             if pripona == '.pdf':
                 from pypdf import PdfReader
                 reader = PdfReader(cesta)
@@ -311,28 +320,39 @@ def chat():
                     zbyva -= len(casti[-1])
                     if zbyva <= 0:
                         break
-                text_ze_souboru = "\n".join(casti)
+                obsah = "\n".join(casti)
             elif pripona in {'.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp'}:
-                text_ze_souboru = extract_document_text(cesta, pripona)
+                obsah = extract_document_text(cesta, pripona)
             else:
                 with open(cesta, 'r', encoding='utf-8-sig') as f:
-                    text_ze_souboru = f.read(100001)
-                if len(text_ze_souboru) > 100000:
-                    return jsonify({'odpoved': 'Textový obsah souboru překračuje limit 100 000 znaků.'}), 413
+                    obsah = f.read(100001)
+                if len(obsah) > 100000:
+                    return jsonify({'odpoved': f'Textový obsah souboru {puvodni_nazev} překračuje limit 100 000 znaků.'}), 413
+
             with open(cesta, 'rb') as uploaded_file:
                 upload_bytes = uploaded_file.read()
-            upload_original_name = (nahrany_soubor.filename or 'soubor')[:255]
-            upload_mime_type = nahrany_soubor.mimetype
-            upload_extension = pripona
+            original_name = (nahrany_soubor.filename or 'soubor')[:255]
+            upload_items.append({
+                'bytes': upload_bytes,
+                'original_name': original_name,
+                'mime_type': nahrany_soubor.mimetype,
+                'extension': pripona,
+            })
+            if obsah:
+                text_casti_souboru.append(
+                    f"[Soubor: {original_name}]\n{obsah}"
+                )
         except ValueError as e:
             kod = 413 if 'překračuje limit' in str(e) or 'překračuje bezpečnostní limit' in str(e) else 400
             return jsonify({'odpoved': str(e)}), kod
         except Exception as e:
-            print(f"[CHYBA] Nepodařilo se přečíst nahraný soubor: {type(e).__name__}: {e}")
-            return jsonify({'odpoved': 'Soubor se nepodařilo přečíst. Může být poškozený nebo mít nepodporovaný obsah.'}), 400
+            print(f"[CHYBA] Nepodařilo se přečíst nahraný soubor {puvodni_nazev}: {type(e).__name__}: {e}")
+            return jsonify({'odpoved': f'Soubor {puvodni_nazev or "soubor"} se nepodařilo přečíst. Může být poškozený nebo mít nepodporovaný obsah.'}), 400
         finally:
             if os.path.exists(cesta):
                 os.remove(cesta)
+
+    text_ze_souboru = "\n\n".join(text_casti_souboru)
 
     config = Config.nacti()
     ted = datetime.now().strftime("%d.%m.%Y %H:%M")
@@ -353,7 +373,7 @@ def chat():
     previous_messages = []
     source_message = None
     if source_message_id:
-        if not conversation_id or not branch_mode or upload_bytes is not None:
+        if not conversation_id or not branch_mode:
             return jsonify({'odpoved': 'Původní přílohy lze převzít pouze při úpravě zprávy v existujícím chatu.'}), 400
         try:
             source_message = conversation_manager.get_message(source_message_id)
@@ -371,7 +391,7 @@ def chat():
                         f"[Původně přiložený soubor: {attachment.get('original_name', 'soubor')}]\n{extracted}"
                     )
             if copied_text:
-                text_ze_souboru = "\n\n".join(copied_text)
+                text_ze_souboru = "\n\n".join([text_ze_souboru, *copied_text]).strip()
         except ConversationError as exc:
             return jsonify({'odpoved': str(exc)}), 400
 
@@ -434,7 +454,7 @@ ODPOVED:"""
     # Uživatelova zpráva se uloží před voláním modelu.
     try:
         if not conversation_id:
-            nazev = (dotaz.strip() or upload_original_name or "Nová konverzace")[:200]
+            nazev = (dotaz.strip() or (upload_items[0]['original_name'] if upload_items else '') or "Nová konverzace")[:200]
             conversation = conversation_manager.create_conversation(title=nazev)
             conversation_id = conversation["id"]
 
@@ -457,27 +477,28 @@ ODPOVED:"""
                     attachment["size_bytes"], attachment["sha256"]
                 )
 
-        if upload_bytes is not None:
+        if upload_items:
             upload_dir = os.path.join(Config.DATA_DIR, "uploads", conversation_id)
             os.makedirs(upload_dir, exist_ok=True)
-            safe_name = secure_filename(upload_original_name or "") or ("soubor" + (upload_extension or ""))
-            stored_name = uuid.uuid4().hex + "_" + safe_name
-            absolute_path = os.path.join(upload_dir, stored_name)
-            relative_path = os.path.relpath(
-                absolute_path, Config.DATA_DIR
-            ).replace("\\", "/")
-            try:
-                with open(absolute_path, "wb") as stored_file:
-                    stored_file.write(upload_bytes)
-                conversation_manager.add_attachment(
-                    user_message["id"], upload_original_name, relative_path,
-                    upload_mime_type, len(upload_bytes),
-                    hashlib.sha256(upload_bytes).hexdigest(),
-                )
-            except Exception:
-                if os.path.exists(absolute_path):
-                    os.remove(absolute_path)
-                raise
+            for upload in upload_items:
+                safe_name = secure_filename(upload['original_name']) or ("soubor" + upload['extension'])
+                stored_name = uuid.uuid4().hex + "_" + safe_name
+                absolute_path = os.path.join(upload_dir, stored_name)
+                relative_path = os.path.relpath(
+                    absolute_path, Config.DATA_DIR
+                ).replace("\\", "/")
+                try:
+                    with open(absolute_path, "wb") as stored_file:
+                        stored_file.write(upload['bytes'])
+                    conversation_manager.add_attachment(
+                        user_message["id"], upload['original_name'], relative_path,
+                        upload['mime_type'], len(upload['bytes']),
+                        hashlib.sha256(upload['bytes']).hexdigest(),
+                    )
+                except Exception:
+                    if os.path.exists(absolute_path):
+                        os.remove(absolute_path)
+                    raise
     except ConversationError as e:
         return jsonify({'odpoved': str(e)}), 400
     except Exception as e:
