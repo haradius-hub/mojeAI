@@ -275,6 +275,29 @@ class ChatApiHistoryTests(unittest.TestCase):
         ).status_code, 200)
 
 
+    def test_rename_conversation_endpoint(self):
+        conversation = chat_route.conversation_manager.create_conversation("Původní")
+
+        response = self.client.patch(
+            "/api/conversations/" + conversation["id"],
+            json={"title": "Nový název"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["title"], "Nový název")
+        self.assertEqual(
+            chat_route.conversation_manager.get_conversation(conversation["id"])["title"],
+            "Nový název",
+        )
+
+    def test_rename_conversation_rejects_empty_title(self):
+        conversation = chat_route.conversation_manager.create_conversation("Původní")
+        response = self.client.patch(
+            "/api/conversations/" + conversation["id"],
+            json={"title": " "},
+        )
+        self.assertEqual(response.status_code, 400)
+
     def test_delete_conversation_endpoint_removes_uploads_and_keeps_other_chats(self):
         conversation = chat_route.conversation_manager.create_conversation("Smazat")
         other = chat_route.conversation_manager.create_conversation("Ponechat")
