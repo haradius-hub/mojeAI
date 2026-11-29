@@ -2,7 +2,7 @@
 
 Do podslozek teto slozky lze umistit portable verze prohlizecu. Pouziti je volitelne.
 
-Aktualne je automaticky nabizi pouze Windows launcher `spustit_cpu.bat` (systemovy Python). Portable rezim spousteny pres `run.py` otevre vychozi systemovy prohlizec. GPU launcher je vypnuty a historicky `spustit_en.bat` neni doporucenou cestou.
+Spolecny vyber prohlizece nabizi prenosne prohlizece ve `www/`, systemovy prohlizec Windows a moznost otevrit adresu rucne. Pouziva jej portable i systemovy launcher. GPU launcher je vypnuty a historicky `spustit_en.bat` neni doporucenou cestou.
 
 ## Ocekavane slozky
 
