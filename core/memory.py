@@ -99,7 +99,7 @@ class MemoryManager:
                 "Given a conversation-memory search query, retrieve relevant "
                 "saved information that helps answer the query."
             )
-            text = f"Instruct: {instrukce}\\nQuery:{text}"
+            text = f"Instruct: {instrukce}\nQuery:{text}"
         try:
             llm = self._ziskej_llm()
             vysledek = llm.create_embedding(text)
