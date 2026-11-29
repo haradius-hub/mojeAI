@@ -1,6 +1,6 @@
 let aktualniModel = '';
 let dostupneModely = [];
-let vybranySoubor = null;
+let vybraneSoubory = [];
 // ID aktuální konverzace; po obnovení stránky se zatím začne nový chat.
 let aktivniKonverzaceId = null;
 let aktivniRequestId = null;
@@ -424,58 +424,74 @@ function vykresliPrilohu() {
     if (!kontejner) return;
     kontejner.replaceChildren();
 
-    if (!vybranySoubor) {
+    if (!vybraneSoubory.length) {
         kontejner.hidden = true;
         return;
     }
 
-    const pripona = '.' + (vybranySoubor.name.split('.').pop() || '').toLowerCase();
-    const karta = document.createElement('div');
-    karta.className = 'attachment-card';
+    vybraneSoubory.forEach((soubor, index) => {
+        const pripona = '.' + (soubor.name.split('.').pop() || '').toLowerCase();
+        const karta = document.createElement('div');
+        karta.className = 'attachment-card';
 
-    const ikona = document.createElement('span');
-    ikona.className = 'attachment-icon';
-    ikona.textContent = ikonaPrilohy(pripona);
+        const ikona = document.createElement('span');
+        ikona.className = 'attachment-icon';
+        ikona.textContent = ikonaPrilohy(pripona);
 
-    const informace = document.createElement('div');
-    informace.className = 'attachment-details';
-    const nazev = document.createElement('strong');
-    nazev.textContent = vybranySoubor.name;
-    nazev.title = vybranySoubor.name;
-    const metadata = document.createElement('span');
-    metadata.textContent = pripona.replace('.', '').toUpperCase() + ' · ' + formatVelikostiSouboru(vybranySoubor.size);
-    informace.append(nazev, metadata);
+        const informace = document.createElement('div');
+        informace.className = 'attachment-details';
+        const nazev = document.createElement('strong');
+        nazev.textContent = soubor.name;
+        nazev.title = soubor.name;
+        const metadata = document.createElement('span');
+        metadata.textContent = pripona.replace('.', '').toUpperCase() + ' · ' + formatVelikostiSouboru(soubor.size);
+        informace.append(nazev, metadata);
 
-    const odebrat = document.createElement('button');
-    odebrat.type = 'button';
-    odebrat.className = 'attachment-remove';
-    odebrat.textContent = '✕';
-    odebrat.title = 'Odebrat přílohu';
-    odebrat.setAttribute('aria-label', 'Odebrat přílohu');
-    odebrat.addEventListener('click', odebratPrilohu);
+        const odebrat = document.createElement('button');
+        odebrat.type = 'button';
+        odebrat.className = 'attachment-remove';
+        odebrat.textContent = '✕';
+        odebrat.title = 'Odebrat přílohu';
+        odebrat.setAttribute('aria-label', 'Odebrat přílohu ' + soubor.name);
+        odebrat.addEventListener('click', () => odeberPrilohu(index));
 
-    karta.append(ikona, informace, odebrat);
-    kontejner.appendChild(karta);
+        karta.append(ikona, informace, odebrat);
+        kontejner.appendChild(karta);
+    });
     kontejner.hidden = false;
 }
 
-function odebratPrilohu() {
-    vybranySoubor = null;
+function odeberPrilohu(index) {
+    vybraneSoubory.splice(index, 1);
     document.getElementById('fileInput').value = '';
     vykresliPrilohu();
 }
 
-function nastavPrilohu(soubor) {
-    if (!soubor) return;
-    vybranySoubor = soubor;
+function nastavPrilohy(soubory) {
+    const nove = Array.from(soubory || []);
+    if (!nove.length) return;
+    const maxPocet = 10;
+    const zbyvajici = Math.max(0, maxPocet - vybraneSoubory.length);
+    const prijate = nove.slice(0, zbyvajici);
+    const klice = new Set(vybraneSoubory.map(s => s.name + ':' + s.size + ':' + s.lastModified));
+    prijate.forEach(soubor => {
+        const klic = soubor.name + ':' + soubor.size + ':' + soubor.lastModified;
+        if (!klice.has(klic)) {
+            vybraneSoubory.push(soubor);
+            klice.add(klic);
+        }
+    });
     document.getElementById('fileInput').value = '';
     vykresliPrilohu();
-    zobrazToast(`📎 Připojen: ${soubor.name}`);
+    if (nove.length > prijate.length) {
+        zobrazToast('Lze přiložit nejvýše 10 souborů. Další soubory nebyly přidány.', true);
+    } else {
+        zobrazToast('📎 Připojeno souborů: ' + vybraneSoubory.length);
+    }
 }
 
 document.getElementById('fileInput').addEventListener('change', function(e) {
-    const soubor = e.target.files && e.target.files[0];
-    nastavPrilohu(soubor);
+    nastavPrilohy(e.target.files);
 });
 
 // Zabraň výchozímu otevření přetažených souborů prohlížečem mimo chat.
@@ -530,10 +546,7 @@ chatDropZone.addEventListener('drop', event => {
 
     const soubory = Array.from(event.dataTransfer.files || []);
     if (!soubory.length) return;
-    if (soubory.length > 1) {
-        zobrazToast('ℹ️ Zatím lze připojit jeden soubor najednou. Připojuji první.', true);
-    }
-    nastavPrilohu(soubory[0]);
+    nastavPrilohy(soubory);
 });
 
 // ====== ODESLÁNÍ ZPRÁVY ======
@@ -541,7 +554,7 @@ async function poslatDotaz(options = {}) {
     const input = document.getElementById('userInput');
     let dotaz = input.value.trim();
     
-    if (!dotaz && !vybranySoubor) return;
+    if (!dotaz && !vybraneSoubory.length) return;
     
     input.value = '';
     input.style.height = 'auto';
@@ -569,10 +582,10 @@ async function poslatDotaz(options = {}) {
     probihaOdesilaniDotazu = true;
     
     const messages = document.getElementById('messages');
-    const souborKOdeslani = vybranySoubor;
-    const detailPrilohy = souborKOdeslani
-        ? `<div class="message-attachment">${ikonaPrilohy('.' + (souborKOdeslani.name.split('.').pop() || '').toLowerCase())} <span>${escapeHtml(souborKOdeslani.name)}</span> <small>${formatVelikostiSouboru(souborKOdeslani.size)}</small></div>`
-        : '';
+    const souboryKOdeslani = [...vybraneSoubory];
+    const detailPrilohy = souboryKOdeslani.map(soubor =>
+        `<div class="message-attachment">${ikonaPrilohy('.' + (soubor.name.split('.').pop() || '').toLowerCase())} <span>${escapeHtml(soubor.name)}</span> <small>${formatVelikostiSouboru(soubor.size)}</small></div>`
+    ).join('');
     messages.insertAdjacentHTML('beforeend', `<div class="message user">${escapeHtml(dotaz)}${detailPrilohy}<span class="time">${new Date().toLocaleTimeString()}</span></div>`);
     messages.scrollTop = messages.scrollHeight;
     document.getElementById('statusText').textContent = '⏳ Přemýšlím...';
@@ -589,9 +602,9 @@ async function poslatDotaz(options = {}) {
         if (options.parentMessageId) formData.append('parent_message_id', options.parentMessageId);
         if (options.sourceMessageId) formData.append('source_message_id', options.sourceMessageId);
     }
-    if (souborKOdeslani) formData.append('file', souborKOdeslani);
+    souboryKOdeslani.forEach(soubor => formData.append('files', soubor));
 
-    vybranySoubor = null;
+    vybraneSoubory = [];
     document.getElementById('fileInput').value = '';
     vykresliPrilohu();
 
@@ -874,6 +887,25 @@ async function upravAZnovu(message) {
     });
 }
 
+async function vytvorNovouVetev(message) {
+    const navazujiciText = prompt(
+        "Zadej nový dotaz pro alternativní pokračování od tohoto místa:",
+        ""
+    );
+    if (navazujiciText === null) return;
+    if (!navazujiciText.trim()) {
+        zobrazToast("Dotaz nové větve nesmí být prázdný.", true);
+        return;
+    }
+    if (probihaOdesilaniDotazu) return;
+    document.getElementById("userInput").value = navazujiciText;
+    await poslatDotaz({
+        branchMode: true,
+        parentMessageId: message.id,
+        model: message.model || undefined
+    });
+}
+
 async function zastavPozadavek() {
     if (!aktivniRequestId) return;
     const button = document.getElementById("stopRequestButton");
@@ -965,9 +997,15 @@ async function otevriKonverzaci(conversationId) {
                 const edit = document.createElement("button");
                 edit.type = "button";
                 edit.className = "message-action";
-                edit.textContent = "✎ Upravit a odeslat znovu";
+                edit.textContent = "✎ Opravit dotaz";
                 edit.addEventListener("click", () => upravAZnovu(message));
                 wrapper.appendChild(edit);
+                const branch = document.createElement("button");
+                branch.type = "button";
+                branch.className = "message-action";
+                branch.textContent = "⑂ Vytvořit novou větev";
+                branch.addEventListener("click", () => vytvorNovouVetev(message));
+                wrapper.appendChild(branch);
             } else if (message.role === "assistant" && (message.status === "failed" || message.status === "interrupted")) {
                 const retry = document.createElement("button");
                 retry.type = "button";
@@ -977,6 +1015,14 @@ async function otevriKonverzaci(conversationId) {
                     conversationId, message.parent_message_id
                 ));
                 wrapper.appendChild(retry);
+            }
+            if (message.role === "assistant") {
+                const branch = document.createElement("button");
+                branch.type = "button";
+                branch.className = "message-action";
+                branch.textContent = "⑂ Vytvořit novou větev";
+                branch.addEventListener("click", () => vytvorNovouVetev(message));
+                wrapper.appendChild(branch);
             }
 
             const time = document.createElement("span");
