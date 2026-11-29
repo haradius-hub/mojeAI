@@ -117,7 +117,7 @@ Nikdy necommituj skutečné klíče. Pokud se klíč dostane do veřejného repo
 - `spustit.sh` – Linuxový launcher s virtuálním prostředím.
 - `stahni_model.py` – stažení embedding modelu.
 
-Portable prohlížeče lze umístit do podsložek `www/`; jejich použití je volitelné. Viz [www/README.md](www/README.md).
+Portable prohlížeče lze umístit do podsložek `www/`; po ověření startu serveru je nabídne společný výběr pro obě Windows varianty. Lze také zvolit systémový prohlížeč nebo otevřít adresu ručně. Viz [www/README.md](www/README.md).
 
 ## Stav a další vývoj
 
