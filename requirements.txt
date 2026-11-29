@@ -4,11 +4,12 @@ flask-cors==4.0.0
 requests==2.31.0
 google-genai>=3.6.1,<4
 openai==1.10.0
-huggingface-hub==0.20.3
+# Volnejsi rozsah zabrani zbytecnemu konfliktu s novsimi nastroji HF.
+huggingface-hub>=0.20.3,<1
 ddgs
 pypdf>=4.2,<6
 
-# Zpracování kancelářských dokumentů (OOXML a OpenDocument)
+# Zpracovani kancelarskych dokumentu (OOXML a OpenDocument)
 python-docx>=1.1.2,<2
 openpyxl>=3.1.5,<4
 python-pptx>=1.0.2,<2
