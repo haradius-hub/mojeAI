@@ -397,6 +397,42 @@ def get_conversation(conversation_id):
         return jsonify({"error": str(exc)}), 404
 
 
+@chat_bp.route("/api/conversations/<conversation_id>", methods=["DELETE"])
+def delete_conversation(conversation_id):
+    try:
+        storage_paths = conversation_manager.delete_conversation(conversation_id)
+        root = os.path.realpath(Config.DATA_DIR)
+        for relative_path in storage_paths:
+            path = os.path.realpath(os.path.join(root, relative_path))
+            try:
+                if os.path.commonpath([root, path]) == root and path != root and os.path.isfile(path):
+                    os.remove(path)
+            except (OSError, ValueError) as exc:
+                print(
+                    f"[VAROVANI] Přílohu smazané konverzace nelze odstranit: "
+                    f"{type(exc).__name__}: {exc}"
+                )
+
+        # Remove the now-empty per-conversation upload directory, but never
+        # recursively delete a directory or anything outside the managed root.
+        upload_dir = os.path.realpath(
+            os.path.join(root, "uploads", conversation_id)
+        )
+        try:
+            if (
+                os.path.commonpath([root, upload_dir]) == root
+                and os.path.basename(upload_dir) == conversation_id
+                and os.path.isdir(upload_dir)
+            ):
+                os.rmdir(upload_dir)
+        except (OSError, ValueError):
+            pass
+
+        return jsonify({"status": "ok", "id": conversation_id})
+    except ConversationError as exc:
+        return jsonify({"error": str(exc)}), 404
+
+
 @chat_bp.route("/api/conversations/<conversation_id>/pin", methods=["POST"])
 def set_conversation_pin(conversation_id):
     data = request.get_json(silent=True)
