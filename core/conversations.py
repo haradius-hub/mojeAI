@@ -404,6 +404,43 @@ class ConversationManager:
         return storage_paths
 
 
+    def get_message_chain(self, conversation_id, end_message_id=None, limit=12):
+        """Return the ancestor chain ending at a message; None means an empty prefix."""
+        conversation_id = self._validate_id(conversation_id, "konverzace")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+            raise ConversationError("Limit zpráv musí být celé číslo od 1 do 50.")
+        if end_message_id is None:
+            self.get_conversation(conversation_id, include_messages=False)
+            return []
+        end_message_id = self._validate_id(end_message_id, "koncová zpráva")
+        with self._connect() as db:
+            rows, current_id, visited = [], end_message_id, set()
+            while current_id and len(rows) < limit:
+                if current_id in visited:
+                    raise ConversationError("V historii zpráv byla zjištěna cyklická návaznost.")
+                visited.add(current_id)
+                row = db.execute("""
+                    SELECT id, conversation_id, parent_message_id, role, content,
+                           created_at, provider, model, status, error_code,
+                           duration_ms, usage_json
+                    FROM messages WHERE id = ? AND conversation_id = ?
+                """, (current_id, conversation_id)).fetchone()
+                if row is None:
+                    raise ConversationError("Výchozí zpráva nepatří do této konverzace.")
+                item = dict(row)
+                item["attachments"] = [
+                    dict(attachment) for attachment in db.execute("""
+                        SELECT id, original_name, storage_path, mime_type,
+                               size_bytes, sha256, created_at
+                        FROM attachments WHERE message_id = ?
+                        ORDER BY created_at, id
+                    """, (current_id,)).fetchall()
+                ]
+                rows.append(item)
+                current_id = item.get("parent_message_id")
+        rows.reverse()
+        return rows
+
     def get_recent_messages(self, conversation_id, limit=12):
         """Return a bounded chronological tail with attachment metadata."""
         conversation_id = self._validate_id(conversation_id, "konverzace")
