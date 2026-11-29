@@ -14,8 +14,8 @@ class MemoryManager:
         Config.init_dirs()
 
         self.db_path = os.path.join(Config.DATA_DIR, "pamet.db")
-        self.model_path = os.path.join(Config.MODELY_DIR, "nomic-embed-text-v1.5.Q8_0.gguf")
-        
+        self.model_path = None
+        self.loaded_model_path = None
         self.llm = None
         self.db = self._pripoj_db()
         
@@ -27,24 +27,50 @@ class MemoryManager:
                 text TEXT,
                 zdroj TEXT,
                 cas TEXT,
-                embedding TEXT
+                embedding TEXT,
+                embedding_model TEXT
             )
         """)
+        columns = {row[1] for row in db.execute("PRAGMA table_info(pamet)").fetchall()}
+        if "embedding_model" not in columns:
+            db.execute("ALTER TABLE pamet ADD COLUMN embedding_model TEXT")
+        default_model = Config.nacti().get("embedding_model", "nomic-embed-text-v1.5.Q8_0.gguf")
+        db.execute(
+            "UPDATE pamet SET embedding_model = ? WHERE embedding_model IS NULL AND embedding IS NOT NULL",
+            (default_model,),
+        )
         db.commit()
         return db
 
+    def _aktivni_model(self):
+        model_id = Config.nacti().get("embedding_model", "nomic-embed-text-v1.5.Q8_0.gguf")
+        dostupne = {item["id"]: item for item in Config.dostupne_embedding_modely()}
+        model = dostupne.get(model_id)
+        if not model:
+            raise FileNotFoundError(
+                f"Embeddingový model '{model_id}' není dostupný. Zkontroluj složku "
+                f"{Config.EMBEDDINGS_DIR} a vyber model v Nastavení."
+            )
+        return model_id, model["cesta"]
+
+    def zmen_model(self):
+        self.llm = None
+        self.loaded_model_path = None
+
     def _ziskej_llm(self):
-        if self.llm is None:
-            if not os.path.exists(self.model_path):
-                raise FileNotFoundError(f"Chybi model: {self.model_path}. Spust 'python stahni_model.py'")
+        model_id, model_path = self._aktivni_model()
+        if self.llm is None or self.loaded_model_path != model_path:
+            if not os.path.exists(model_path):
+                raise FileNotFoundError(f"Chybí embeddingový model: {model_path}")
             from llama_cpp import Llama
             self.llm = Llama(
-                model_path=self.model_path,
+                model_path=model_path,
                 embedding=True,
                 n_ctx=2048,
                 n_threads=4,
                 verbose=False
             )
+            self.loaded_model_path = model_path
         return self.llm
 
     def _vytvor_embedding(self, text):
@@ -74,9 +100,10 @@ class MemoryManager:
             embedding = self._vytvor_embedding(text)
             embedding_json = json.dumps(embedding)
             
+            model_id, _model_path = self._aktivni_model()
             self.db.execute(
-                "INSERT INTO pamet (id, text, zdroj, cas, embedding) VALUES (?, ?, ?, ?, ?)",
-                (doc_id, text, zdroj, timestamp, embedding_json)
+                "INSERT INTO pamet (id, text, zdroj, cas, embedding, embedding_model) VALUES (?, ?, ?, ?, ?, ?)",
+                (doc_id, text, zdroj, timestamp, embedding_json, model_id)
             )
             self.db.commit()
         except Exception as e:
@@ -85,8 +112,11 @@ class MemoryManager:
     def hledej(self, dotaz, pocet=5):
         try:
             query_embedding = self._vytvor_embedding(f"search_query: {dotaz}")
-            
-            cursor = self.db.execute("SELECT text, embedding FROM pamet WHERE embedding IS NOT NULL")
+            model_id, _model_path = self._aktivni_model()
+            cursor = self.db.execute(
+                "SELECT text, embedding FROM pamet WHERE embedding IS NOT NULL AND embedding_model = ?",
+                (model_id,),
+            )
             vysledky = []
             
             for text, embedding_json in cursor.fetchall():
@@ -100,6 +130,24 @@ class MemoryManager:
         except Exception as e:
             print(f"Chyba pri hledani v pameti: {e}")
             return []
+
+    def preindexuj(self):
+        """Přepočítá všechny uložené vzpomínky zvoleným embeddingovým modelem."""
+        model_id, _model_path = self._aktivni_model()
+        rows = self.db.execute(
+            "SELECT id, text FROM pamet WHERE text IS NOT NULL ORDER BY cas, id"
+        ).fetchall()
+        if not rows:
+            return 0
+        prepared = []
+        for doc_id, text in rows:
+            prepared.append((json.dumps(self._vytvor_embedding(text)), model_id, doc_id))
+        with self.db:
+            self.db.executemany(
+                "UPDATE pamet SET embedding = ?, embedding_model = ? WHERE id = ?",
+                prepared,
+            )
+        return len(prepared)
 
     def ziskej_posledni(self, limit=30):
         import glob
