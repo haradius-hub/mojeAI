@@ -1,6 +1,7 @@
 """Tests for the persistent conversation storage service."""
 import os
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 
@@ -231,7 +232,7 @@ class ConversationManagerTests(unittest.TestCase):
             [message["content"] for message in remaining["messages"]],
             ["Zachovat"],
         )
-        with sqlite3.connect(self.db_path) as db:
+        with closing(sqlite3.connect(self.db_path)) as db:
             self.assertEqual(
                 db.execute(
                     "SELECT COUNT(*) FROM attachments WHERE message_id IN "
