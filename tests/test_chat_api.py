@@ -304,7 +304,23 @@ class ChatApiHistoryTests(unittest.TestCase):
             [message["content"] for message in conversation["messages"]],
             ["Původní dotaz", "Původní odpověď", "Opravený dotaz", "Odpověď na opravený dotaz"],
         )
-        self.assertEqual(len(conversation["messages"][2]["attachments"]), 2)
+        copied_attachments = conversation["messages"][2]["attachments"]
+        original_attachments = conversation["messages"][0]["attachments"]
+        self.assertEqual(len(copied_attachments), 2)
+        self.assertEqual(
+            {item["original_name"] for item in copied_attachments},
+            {"prvni.txt", "druhy.md"},
+        )
+        self.assertTrue(
+            {item["storage_path"] for item in copied_attachments}.isdisjoint(
+                {item["storage_path"] for item in original_attachments}
+            )
+        )
+        for attachment in original_attachments + copied_attachments:
+            stored_path = os.path.join(
+                chat_route.Config.DATA_DIR, attachment["storage_path"]
+            )
+            self.assertTrue(os.path.isfile(stored_path))
 
     def test_new_branch_from_assistant_message_includes_selected_answer_as_context(self):
         with patch.object(
