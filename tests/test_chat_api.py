@@ -293,7 +293,7 @@ class ChatApiHistoryTests(unittest.TestCase):
                 },
             )
 
-        self.assertEqual(edited.status_code, 200)
+        self.assertEqual(edited.status_code, 200, edited.get_json())
         edited_prompt = generate.call_args_list[1].args[0]
         self.assertIn("Prvni obsah", edited_prompt)
         self.assertIn("Druhy obsah", edited_prompt)
