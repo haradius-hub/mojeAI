@@ -377,12 +377,21 @@ def chat():
             return jsonify({'odpoved': 'Původní přílohy lze převzít pouze při úpravě zprávy v existujícím chatu.'}), 400
         try:
             source_message = conversation_manager.get_message(source_message_id)
+            source_parent_id = source_message.get("parent_message_id") or None
+            requested_parent_id = parent_message_id or None
             if (
                 source_message.get("conversation_id") != conversation_id
                 or source_message.get("role") != "user"
-                or source_message.get("parent_message_id") != parent_message_id
+                or (
+                    requested_parent_id is not None
+                    and requested_parent_id != source_parent_id
+                )
             ):
                 return jsonify({'odpoved': 'Původní zpráva neodpovídá zvolené větvi konverzace.'}), 400
+
+            # The stored message is authoritative. This also handles older clients
+            # that omit a null parent ID when correcting a root message.
+            parent_message_id = source_parent_id
             copied_text = []
             for attachment in source_message.get("attachments", []):
                 extracted = _saved_attachment_text(attachment)
