@@ -11,6 +11,7 @@ import threading
 import queue
 import requests
 import os
+import shutil
 import tempfile
 from werkzeug.utils import secure_filename
 import json
@@ -479,12 +480,41 @@ ODPOVED:"""
         )
 
         if source_message is not None:
+            # Attachments are unique by storage_path in the database. Create a
+            # separate physical copy for the edited message instead of reusing
+            # the original path, so both message versions remain independent.
+            upload_dir = os.path.join(Config.DATA_DIR, "uploads", conversation_id)
+            os.makedirs(upload_dir, exist_ok=True)
+            data_root = os.path.realpath(Config.DATA_DIR)
             for attachment in source_message.get("attachments", []):
-                conversation_manager.add_attachment(
-                    user_message["id"], attachment["original_name"],
-                    attachment["storage_path"], attachment.get("mime_type"),
-                    attachment["size_bytes"], attachment["sha256"]
+                source_path = os.path.realpath(
+                    os.path.join(data_root, attachment["storage_path"])
                 )
+                if (
+                    os.path.commonpath([data_root, source_path]) != data_root
+                    or not os.path.isfile(source_path)
+                ):
+                    raise ConversationError(
+                        f"Původní příloha {attachment['original_name']} již není dostupná."
+                    )
+
+                safe_name = secure_filename(attachment["original_name"]) or "soubor"
+                stored_name = uuid.uuid4().hex + "_" + safe_name
+                destination_path = os.path.join(upload_dir, stored_name)
+                relative_path = os.path.relpath(
+                    destination_path, Config.DATA_DIR
+                ).replace("\\", "/")
+                try:
+                    shutil.copyfile(source_path, destination_path)
+                    conversation_manager.add_attachment(
+                        user_message["id"], attachment["original_name"],
+                        relative_path, attachment.get("mime_type"),
+                        attachment["size_bytes"], attachment["sha256"]
+                    )
+                except Exception:
+                    if os.path.exists(destination_path):
+                        os.remove(destination_path)
+                    raise
 
         if upload_items:
             upload_dir = os.path.join(Config.DATA_DIR, "uploads", conversation_id)
