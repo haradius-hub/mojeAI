@@ -38,7 +38,7 @@ def create_app():
             if not isinstance(data, dict):
                 data = {}
             duvod = data.get('odpoved') or data.get('error') or 'bez podrobností'
-            duvod = str(duvod).replace('\\r', ' ').replace('\\n', ' ')[:300]
+            duvod = str(duvod).replace('\r', ' ').replace('\n', ' ')[:300]
             print(f"[HTTP 400] {request.method} {request.path}: {duvod}")
         return response
 
