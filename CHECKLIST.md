@@ -220,3 +220,16 @@ Podrobný návrh: [docs/DATOVY_MODEL.md](docs/DATOVY_MODEL.md). Návrh zatím ne
 - [ ] Ověřit migraci a nové API/UI na uživatelově Windows portable instalaci.
 - [ ] Ověřit stahování příloh, opětovné načítání souboru do kontextu a chování po restartu.
 - [ ] Ověřit ruční pořadí připnutých chatů po opakovaném spuštění aplikace.
+
+
+## CPU backend – bezpečná instalace a ověření
+
+- [x] Detekovat CPU instrukce pomocí `py-cpuinfo`.
+- [x] Při novém sestavení explicitně vypnout AVX-512 a nepoužívat neověřenou předkompilovanou binárku.
+- [x] Přidat izolovanou runtime kontrolu již instalované `llama-cpp-python` bez její reinstalace.
+- [x] Rozlišit runtime ověření od potvrzeného sestavení ze zdrojového kódu; runtime kontrola není statický audit DLL.
+- [x] Při opravě chybějících portable závislostí zachovat existující balíčky.
+- [ ] Uživatelsky ověřit skript `tools/verify_existing_llama_backend.bat` na Windows portable instalaci.
+- [ ] Ověřit, že Nomic embedding funguje po přijetí runtime manifestu.
+- [ ] Otestovat odmítnutí backendu s AVX-512 a backendu s nepodporovanými instrukcemi.
+- [ ] Ověřit novou čistou instalaci na Windows a dostupnost MSVC pro zdrojové sestavení.
