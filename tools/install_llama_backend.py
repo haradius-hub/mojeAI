@@ -63,7 +63,7 @@ def main():
         print("[VAROVANI] Pro tuto architekturu není automatická instalace lokálního backendu nastavena.")
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         MANIFEST.unlink(missing_ok=True)
-        return 0
+        return 3
 
     avx2_profile = arch == "x86_64" and {"avx", "xsave", "osxsave", "avx2", "fma", "f16c"}.issubset(flags)
     compiler = has_compiler()
@@ -114,7 +114,7 @@ def main():
         print("[VAROVANI] Bezpečný llama-cpp-python backend se nepodařilo nainstalovat.")
         print("[INFO] Cloudové modely zůstávají dostupné; lokální GGUF a sémantická paměť nebudou aktivní.")
         MANIFEST.unlink(missing_ok=True)
-        return 0
+        return 1
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     manifest = {
