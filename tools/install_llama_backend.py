@@ -65,7 +65,7 @@ def main():
         MANIFEST.unlink(missing_ok=True)
         return 0
 
-    avx2_profile = arch == "x86_64" and {"avx2", "fma", "f16c"}.issubset(flags)
+    avx2_profile = arch == "x86_64" and {"avx", "xsave", "osxsave", "avx2", "fma", "f16c"}.issubset(flags)
     compiler = has_compiler()
     profile = "portable CPU baseline"
     required = []
@@ -89,7 +89,7 @@ def main():
         installed = pip_install([], args)
         if installed:
             profile = "AVX2 (AVX-512 disabled)"
-            required = ["avx2", "fma", "f16c"]
+            required = ["avx", "xsave", "osxsave", "avx2", "fma", "f16c"]
 
     # Older CPUs get a conservative x86 baseline. AVX, AVX2, FMA, F16C and
     # AVX-512 are explicitly disabled; SSE2 remains the x86-64 ABI baseline.
