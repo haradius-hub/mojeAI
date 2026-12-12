@@ -1,10 +1,32 @@
 """Tests for the Flask application's browser-facing routes and diagnostics."""
 import contextlib
 import io
+import sys
+import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from flask import jsonify
+
+# Keep app import isolated from the user's real persistent memory database.
+memory_stub = types.ModuleType("core.memory")
+memory_stub.memory_manager = Mock()
+sys.modules.setdefault("core.memory", memory_stub)
+
+# The search package is not needed by these route tests.
+ddgs_stub = types.ModuleType("ddgs")
+
+
+class _UnusedDDGS:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+
+ddgs_stub.DDGS = _UnusedDDGS
+sys.modules.setdefault("ddgs", ddgs_stub)
 
 import app as app_module
 
