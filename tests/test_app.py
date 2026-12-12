@@ -27,7 +27,7 @@ class AppRouteTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("image/vnd.microsoft.icon", response.content_type)
-        self.assertTrue(response.data.startswith(b"\\x00\\x00\\x01\\x00"))
+        self.assertTrue(response.data.startswith(b"\x00\x00\x01\x00"))
 
     def test_api_http_400_diagnostic_logs_reason_without_request_body(self):
         @self.app.route("/api/test-invalid", methods=["POST"])
