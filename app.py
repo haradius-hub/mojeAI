@@ -5,7 +5,7 @@ import sys
 # TOTO JE KLÍČOVÉ: Řekne Pythonu, aby hledal moduly ve složce, kde leží app.py
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from flask import Flask, render_template, request, abort
+from flask import Flask, render_template, request, abort, send_file
 from urllib.parse import urlsplit
 from config import Config
 from routes import register_routes
@@ -40,7 +40,19 @@ def create_app():
     @app.route('/')
     def index():
         return render_template('index.html')
-    
+
+    # Ikona je součástí šablon; Flask ji ve výchozím stavu nehledá v této složce.
+    @app.route('/favicon.ico')
+    def favicon():
+        favicon_path = os.path.join(app.root_path, 'templates', 'favicon.ico')
+        if not os.path.isfile(favicon_path):
+            abort(404)
+        return send_file(
+            favicon_path,
+            mimetype='image/vnd.microsoft.icon',
+            max_age=86400,
+        )
+
     return app
 
 if __name__ == '__main__':
