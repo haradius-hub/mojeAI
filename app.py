@@ -30,6 +30,15 @@ def create_app():
     def pozadavek_prilis_velky(_error):
         return {'status': 'error', 'zprava': 'Požadavek překračuje limit 26 MB (soubor může mít nejvýše 25 MB).'}, 413
 
+    @app.after_request
+    def zaznamenej_chybu_api(response):
+        # Zaznamenáme pouze důvod HTTP 400, nikdy obsah dotazu ani tělo požadavku.
+        if response.status_code == 400 and request.path.startswith('/api/'):
+            data = response.get_json(silent=True) or {}
+            duvod = data.get('odpoved') or data.get('error') or 'bez podrobností'
+            print(f"[HTTP 400] {request.method} {request.path}: {duvod}")
+        return response
+
     # Inicializace složek při startu
     Config.init_dirs()
     

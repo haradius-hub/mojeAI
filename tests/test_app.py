@@ -23,7 +23,7 @@ class AppRouteTests(unittest.TestCase):
         self.register_patch.stop()
 
     def test_favicon_is_served_from_templates_directory(self):
-        response = self.client.get("/favicon.ico")
+        response = self.client.get("/favicon.ico", base_url="http://localhost:5000")
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("image/vnd.microsoft.icon", response.content_type)
@@ -39,6 +39,7 @@ class AppRouteTests(unittest.TestCase):
             response = self.client.post(
                 "/api/test-invalid",
                 json={"dotaz": "Tento soukromý text se nesmí logovat"},
+                base_url="http://localhost:5000",
             )
 
         self.assertEqual(response.status_code, 400)
