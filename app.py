@@ -34,8 +34,11 @@ def create_app():
     def zaznamenej_chybu_api(response):
         # Zaznamenáme pouze důvod HTTP 400, nikdy obsah dotazu ani tělo požadavku.
         if response.status_code == 400 and request.path.startswith('/api/'):
-            data = response.get_json(silent=True) or {}
+            data = response.get_json(silent=True)
+            if not isinstance(data, dict):
+                data = {}
             duvod = data.get('odpoved') or data.get('error') or 'bez podrobností'
+            duvod = str(duvod).replace('\\r', ' ').replace('\\n', ' ')[:300]
             print(f"[HTTP 400] {request.method} {request.path}: {duvod}")
         return response
 
