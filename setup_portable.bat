@@ -98,6 +98,7 @@ exit /b 0
 echo [INFO] Overuji kompatibilitu lokalniho CPU backendu...
 if not exist "data\llama_backend.json" (
     "%PYTHON%" tools\install_llama_backend.py
+    if errorlevel 1 echo [VAROVANI] Lokalni backend neni pripraven. Cloudove modely zustavaji dostupne.
 )
 echo [OK] Portable prostredi je pripravene.
 exit /b 0
