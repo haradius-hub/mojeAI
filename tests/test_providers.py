@@ -69,6 +69,7 @@ class LocalModelDiscoveryTests(unittest.TestCase):
 
             with patch.object(Config, 'MODELY_DIR', model_root), \
                  patch.object(Config, 'AUXILIARY_MODELS_DIR', auxiliary_root), \
+                 patch.object(Providers, 'nacti_klic', return_value=None), \
                  patch('core.providers.requests.get', side_effect=Exception('Ollama not running')):
                 models = Providers.dostupne_modely()
 
