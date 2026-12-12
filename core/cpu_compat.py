@@ -66,6 +66,7 @@ def backend_status():
         result["message"] = (
             "Lokální CPU backend nemá ověřený instalační záznam. "
             "Spusť setup_portable.bat nebo repair_llama_backend.bat. "
+            "Pokud chybí kompilátor, nainstaluj C/C++ Build Tools (Windows: MSVC) a spusť opravu z vývojářského příkazového řádku. "
             "Cloudové modely zůstávají dostupné."
         )
         return result
