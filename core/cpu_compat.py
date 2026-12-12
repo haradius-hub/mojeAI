@@ -1,8 +1,4 @@
-"""Safe CPU feature detection and llama.cpp backend compatibility checks.
-
-The native llama.cpp DLL is never imported until its installation manifest has
-been checked against the current CPU.
-"""
+"""Safe CPU feature detection and llama.cpp backend compatibility checks."""
 import json
 import os
 import platform
@@ -34,13 +30,9 @@ def detect_cpu():
         # Without reliable CPUID data we deliberately report no optional ISA.
         pass
     return {
-        "architecture": architecture,
-        "processor": processor,
-        "flags": flags,
-        "avx": "avx" in flags,
-        "avx2": "avx2" in flags,
-        "fma": "fma" in flags,
-        "f16c": "f16c" in flags,
+        "architecture": architecture, "processor": processor, "flags": flags,
+        "avx": "avx" in flags, "avx2": "avx2" in flags,
+        "fma": "fma" in flags, "f16c": "f16c" in flags,
         "avx512": any(flag.startswith("avx512") for flag in flags),
     }
 
@@ -51,22 +43,16 @@ def _manifest_path():
 
 def backend_status():
     cpu = detect_cpu()
-    result = {
-        "available": False,
-        "compatible": False,
-        "state": "not_configured",
-        "cpu": cpu,
-        "build": None,
-        "message": "",
-    }
+    result = {"available": False, "compatible": False, "state": "not_configured",
+              "cpu": cpu, "build": None, "message": ""}
     try:
         with open(_manifest_path(), "r", encoding="utf-8") as handle:
             manifest = json.load(handle)
     except FileNotFoundError:
         result["message"] = (
             "Lokální CPU backend nemá ověřený instalační záznam. "
-            "Spusť setup_portable.bat nebo repair_llama_backend.bat. "
-            "Pokud chybí kompilátor, nainstaluj C/C++ Build Tools (Windows: MSVC) a spusť opravu z vývojářského příkazového řádku. "
+            "Spusť tools\\verify_existing_llama_backend.bat pro kontrolu stávající instalace "
+            "nebo repair_llama_backend.bat pro novou bezpečnou instalaci. "
             "Cloudové modely zůstávají dostupné."
         )
         return result
@@ -78,16 +64,13 @@ def backend_status():
     result["build"] = manifest
     if manifest.get("avx512_enabled") is not False:
         result["state"] = "unsafe_build"
-        result["message"] = (
-            "Instalace backendu nemá potvrzené vypnutí AVX-512. "
-            "Lokální backend je z bezpečnostních důvodů zablokován; přeinstaluj jej."
-        )
+        result["message"] = "Backend nepotvrdil vypnutí AVX-512; lokální backend zůstává zablokován."
         return result
 
     installed_arch = _normalise_arch(manifest.get("architecture"))
     if installed_arch not in ("unknown", cpu["architecture"]):
         result["state"] = "architecture_mismatch"
-        result["message"] = "Backend byl sestaven pro jinou architekturu procesoru."
+        result["message"] = "Backend byl ověřen pro jinou architekturu procesoru."
         return result
 
     required = {str(item).lower() for item in manifest.get("required_features", [])}
@@ -95,25 +78,36 @@ def backend_status():
     if missing:
         result["state"] = "incompatible_cpu"
         result["message"] = (
-            "Tento CPU backend vyžaduje instrukce, které procesor nepodporuje: "
-            + ", ".join(missing)
-            + ". Lokální backend je vypnutý; cloudové modely mohou dál fungovat."
+            "Backend vyžaduje instrukce, které procesor nepodporuje: "
+            + ", ".join(missing) + ". Lokální backend je vypnutý; cloudové modely mohou dál fungovat."
         )
         return result
 
-    if manifest.get("safe_cpu_build") is not True:
-        result["state"] = "unverified_build"
+    method = manifest.get("verification_method")
+    if method == "runtime_probe":
+        probe = manifest.get("runtime_probe") or {}
+        if probe.get("success") is not True:
+            result["state"] = "unverified_build"
+            result["message"] = "Runtime kontrola backendu není úplná; lokální backend zůstává vypnutý."
+            return result
         result["message"] = (
-            "Instalace backendu není označena jako bezpečné CPU sestavení. "
-            "Lokální backend zůstává vypnutý do bezpečné reinstalace."
+            "Stávající lokální backend prošel izolovanou runtime kontrolou "
+            f"({manifest.get('profile', 'CPU')}). Výpis knihovny nehlásí AVX-512. "
+            "Nejde o úplný statický audit všech instrukcí DLL."
         )
+    elif manifest.get("safe_cpu_build") is True:
+        result["message"] = (
+            f"Lokální CPU backend je kompatibilní ({manifest.get('profile', 'CPU')}); "
+            "instalace má ověřený bezpečný build."
+        )
+    else:
+        result["state"] = "unverified_build"
+        result["message"] = "Instalace backendu není ověřená; lokální backend zůstává vypnutý."
         return result
 
     result["available"] = True
     result["compatible"] = True
     result["state"] = "ready"
-    profile = manifest.get("profile", "CPU")
-    result["message"] = f"Lokální CPU backend je kompatibilní ({profile}); AVX-512 je vypnuté."
     return result
 
 
