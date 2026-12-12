@@ -22,8 +22,8 @@ if errorlevel 1 (
 echo [INFO] Kontroluji nainstalovane zavislosti...
 "%PYTHON%" -c "import flask, flask_cors, requests, google.genai, openai, huggingface_hub, cpuinfo, ddgs, pypdf, docx, openpyxl, pptx, odf.opendocument" >nul 2>&1
 if errorlevel 1 (
-    echo [INFO] Nektere zavislosti chybi. Spustim jejich instalaci.
-    goto :python_ready
+    echo [INFO] Nektere zavislosti chybi. Doplnim je bez mazani stavajicich balicku.
+    goto :repair_dependencies
 )
 echo [OK] Python i zavislosti jsou pripraveny.
 goto :launch_ready
@@ -94,11 +94,21 @@ echo Instalace dokoncena. Vracim se do spousteciho skriptu...
 echo.
 exit /b 0
 
+:repair_dependencies
+echo [INFO] Opravuji chybejici zavislosti bez odstraneni existujicich balicku...
+"%PYTHON%" -m pip install -r requirements.txt
+if errorlevel 1 goto :error
+goto :launch_ready
+
 :launch_ready
 echo [INFO] Overuji kompatibilitu lokalniho CPU backendu...
 if not exist "data\llama_backend.json" (
-    "%PYTHON%" tools\install_llama_backend.py
-    if errorlevel 1 echo [VAROVANI] Lokalni backend neni pripraven. Cloudove modely zustavaji dostupne.
+    "%PYTHON%" tools\verify_existing_llama_backend.py
+    if errorlevel 1 (
+        echo [VAROVANI] Stavajici lokalni backend se nepodarilo overit.
+        echo Pro novou instalaci pouzij repair_llama_backend.bat.
+        echo Cloudove modely zustavaji dostupne.
+    )
 )
 echo [OK] Portable prostredi je pripravene.
 exit /b 0
