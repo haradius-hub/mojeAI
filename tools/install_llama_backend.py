@@ -79,7 +79,7 @@ def main():
         print("[INFO] Z bezpecnostnich duvodu neinstaluji neoverenou binarku.")
         print("[INFO] Cloudove modely zustavaji dostupne. Pro lokalni backend nainstaluj C++ Build Tools a spust repair_llama_backend.bat.")
         MANIFEST.unlink(missing_ok=True)
-        return 0
+        return 3
 
     if avx2_profile:
         args = (
