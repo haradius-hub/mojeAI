@@ -7,8 +7,15 @@ from flask import Blueprint, request, jsonify
 from config import Config
 from core.providers import Providers
 from core.memory import memory_manager
+from core.cpu_compat import backend_status
 
 config_bp = Blueprint('config', __name__)
+
+@config_bp.route('/api/backend-info', methods=['GET'])
+def get_backend_info():
+    """Informace o CPU a bezpečnosti lokálního llama.cpp backendu."""
+    return jsonify(backend_status())
+
 
 @config_bp.route('/api/config', methods=['GET'])
 def get_config():

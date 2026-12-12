@@ -77,6 +77,10 @@ class MemoryManager:
         if self.llm is None or self.loaded_model_path != model_path:
             if not os.path.exists(model_path):
                 raise FileNotFoundError(f"Chybí embeddingový model: {model_path}")
+            # Než se načte nativní DLL, ověř CPU proti instalačnímu manifestu.
+            # Staré/neověřené binárky (zejména AVX-512) zůstanou zablokované.
+            from core.cpu_compat import require_compatible_backend
+            require_compatible_backend()
             import llama_cpp
             options = {
                 "model_path": model_path,

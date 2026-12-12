@@ -67,6 +67,31 @@ async function nactiGpuInfo() {
     }
 }
 
+// ====== KOMPATIBILITA LOKÁLNÍHO CPU BACKENDU ======
+async function nactiBackendInfo() {
+    const status = document.getElementById('nativeBackendStatus');
+    if (!status) return;
+    try {
+        const res = await fetch('/api/backend-info', { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'HTTP ' + res.status);
+        const cpu = data.cpu || {};
+        const processor = cpu.processor || 'Neznámý procesor';
+        const features = [];
+        if (cpu.avx) features.push('AVX');
+        if (cpu.avx2) features.push('AVX2');
+        if (cpu.fma) features.push('FMA');
+        if (cpu.f16c) features.push('F16C');
+        const cpuLine = processor + ' · ' + (features.length ? features.join(', ') : 'bez detekovaných AVX rozšíření');
+        status.textContent = (data.compatible ? '✅ ' : '⚠️ ') + cpuLine + '\n' + (data.message || 'Stav backendu není znám.');
+        status.style.whiteSpace = 'pre-line';
+        status.style.color = data.compatible ? '#3fb950' : '#d29922';
+    } catch (error) {
+        status.textContent = '⚠️ Stav lokálního CPU backendu nelze zjistit: ' + error.message + '. Cloudové modely mohou fungovat dál.';
+        status.style.color = '#d29922';
+    }
+}
+
 // ====== NAČTENÍ KONFIGURACE ======
 async function nactiKonfiguraci() {
     try {
@@ -148,7 +173,8 @@ async function nactiKonfiguraci() {
         
         nactiSlozky();
         nactiPamet();
-        nactiGpuInfo(); 
+        nactiGpuInfo();
+        nactiBackendInfo(); 
         
     } catch (e) {
         console.error('Chyba načítání konfigurace:', e);

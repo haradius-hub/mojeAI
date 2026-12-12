@@ -20,7 +20,7 @@ if errorlevel 1 (
     goto :download_python
 )
 echo [INFO] Kontroluji nainstalovane zavislosti...
-"%PYTHON%" -c "import flask, flask_cors, requests, google.genai, openai, huggingface_hub, ddgs, pypdf, docx, openpyxl, pptx, odf.opendocument" >nul 2>&1
+"%PYTHON%" -c "import flask, flask_cors, requests, google.genai, openai, huggingface_hub, cpuinfo, ddgs, pypdf, docx, openpyxl, pptx, odf.opendocument" >nul 2>&1
 if errorlevel 1 (
     echo [INFO] Nektere zavislosti chybi. Spustim jejich instalaci.
     goto :python_ready
@@ -79,11 +79,11 @@ if errorlevel 1 goto :error
 if errorlevel 1 goto :error
 
 echo.
-echo Instaluji CPU verzi llama-cpp-python...
-"%PYTHON%" -m pip install llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+echo Instaluji CPU backend podle podpory instrukcnich sad procesoru...
+"%PYTHON%" tools\install_llama_backend.py
 if errorlevel 1 (
-    echo [VAROVANI] llama-cpp-python se nepodarilo nainstalovat.
-    echo Cloudove modely mohou fungovat, ale GGUF a semanticka pamet nebudou dostupne.
+    echo [VAROVANI] Kontrola nebo instalace llama-cpp-python se nezdarila.
+    echo Cloudove modely mohou fungovat, ale lokalni GGUF a semanticka pamet nebudou dostupne.
 )
 
 echo.
@@ -95,6 +95,10 @@ echo.
 exit /b 0
 
 :launch_ready
+echo [INFO] Overuji kompatibilitu lokalniho CPU backendu...
+if not exist "data\llama_backend.json" (
+    "%PYTHON%" tools\install_llama_backend.py
+)
 echo [OK] Portable prostredi je pripravene.
 exit /b 0
 
