@@ -52,6 +52,14 @@ class Providers:
         
         # 2. Lokalni GGUF modely
         for root, dirs, files in os.walk(Config.MODELY_DIR):
+            # Pomocne modely (zejmena embeddingy) nejsou chatovaci GGUF modely.
+            auxiliary_root = os.path.realpath(Config.AUXILIARY_MODELS_DIR)
+            dirs[:] = [
+                directory for directory in dirs
+                if os.path.realpath(os.path.join(root, directory)) != auxiliary_root
+            ]
+            if os.path.realpath(root) == auxiliary_root:
+                continue
             for file in files:
                 if file.endswith('.gguf') and 'mmproj' not in file.lower():
                     cesta = os.path.join(root, file)

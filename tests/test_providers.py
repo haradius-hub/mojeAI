@@ -46,5 +46,39 @@ class GeminiProviderTests(unittest.TestCase):
         self.assertIn("timeout", answer.lower())
 
 
+class LocalModelDiscoveryTests(unittest.TestCase):
+    def test_auxiliary_embedding_models_are_not_listed_as_chat_models(self):
+        import os
+        import tempfile
+
+        from config import Config
+
+        with tempfile.TemporaryDirectory() as root:
+            model_root = os.path.join(root, 'modely')
+            auxiliary_root = os.path.join(model_root, 'auxiliary')
+            embeddings_root = os.path.join(auxiliary_root, 'embeddings')
+            chat_root = os.path.join(model_root, 'chat')
+            os.makedirs(embeddings_root)
+            os.makedirs(chat_root)
+            chat_model = os.path.join(chat_root, 'chat-model.gguf')
+            embedding_model = os.path.join(embeddings_root, 'nomic.gguf')
+            with open(chat_model, 'wb') as stream:
+                stream.write(b'chat')
+            with open(embedding_model, 'wb') as stream:
+                stream.write(b'embedding')
+
+            with patch.object(Config, 'MODELY_DIR', model_root), \
+                 patch.object(Config, 'AUXILIARY_MODELS_DIR', auxiliary_root), \
+                 patch('core.providers.requests.get', side_effect=Exception('Ollama not running')):
+                models = Providers.dostupne_modely()
+
+            local_paths = {
+                item['info']['cesta']
+                for item in models
+                if item.get('typ') == 'lokalni'
+            }
+            self.assertIn(chat_model, local_paths)
+            self.assertNotIn(embedding_model, local_paths)
+
 if __name__ == "__main__":
     unittest.main()
