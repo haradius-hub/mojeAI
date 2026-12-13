@@ -235,3 +235,23 @@ Podrobný návrh: [docs/DATOVY_MODEL.md](docs/DATOVY_MODEL.md). Návrh zatím ne
 - [ ] Ověřit, že Nomic embedding funguje po přijetí runtime manifestu.
 - [ ] Otestovat odmítnutí backendu s AVX-512 a backendu s nepodporovanými instrukcemi.
 - [ ] Ověřit novou čistou instalaci na Windows a dostupnost MSVC pro zdrojové sestavení.
+
+
+## Kontext a hotové výstupní soubory – implementováno, runtime test čeká
+
+- [x] Oddělit a konfigurovat limit délky dotazu.
+- [x] Oddělit a konfigurovat limit historie v kontextu a počet předchozích zpráv.
+- [x] Oddělit a konfigurovat limit textu příloh v kontextu.
+- [x] Přidat nastavení cílového cloudového kontextu a rezervy pro odpověď.
+- [x] Pro lokální modely odvodit vstupní rozpočet z `n_ctx`.
+- [x] Zachovat úplnou historii a uložené přílohy mimo omezený kontext modelu.
+- [x] Upozornit, když je část historie nebo příloh vynechána.
+- [x] Přidat serverovou tvorbu HTML, MD, TXT, JSON, PY, JS, CSS, CSV, DOCX, ODT, ODS, ODP, PDF, RTF, XLSX a PPTX.
+- [x] Přidat rozhraní pro výběr formátu a stažení poslední odpovědi jako souboru.
+- [x] Přidat testy pro omezení kontextu, bezpečnost endpointu a vytváření souborů.
+- [ ] Spustit kompletní testy na Windows portable Python.
+- [ ] Prakticky ověřit české znaky v PDF a otevření všech kancelářských formátů v LibreOffice / MS Office.
+- [ ] Ověřit export delších odpovědí a skutečných HTML/Python/JSON kódových bloků.
+- [ ] Rozhodnout případné další rozšíření o starý binární formát Word `.doc` (aktuálně se vytváří moderní `.docx`).
+
+Poznámka: odhad převodu znaků na tokeny je přibližný. Cloudový kontext je nastavovaný uživatelem; aplikace zatím automaticky nezjišťuje skutečné kontextové okno každého konkrétního cloudového modelu.
