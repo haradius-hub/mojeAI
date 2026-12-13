@@ -38,8 +38,9 @@ class ContextAssemblyTests(unittest.TestCase):
             {"role": "user", "content": "A" * 100},
             {"role": "assistant", "content": "B" * 100},
         ]
-        result = _build_history_context(messages, max_chars=40, max_messages=10)
-        self.assertLessEqual(len(result), 40)
+        result = _build_history_context(messages, max_chars=120, max_messages=10)
+        self.assertLessEqual(len(result), 120)
+        self.assertIn('B', result)
 
 
 if __name__ == "__main__":
