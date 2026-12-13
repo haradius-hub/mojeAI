@@ -137,42 +137,48 @@ def _saved_attachment_text(attachment):
 
 def _build_history_context(messages, max_chars=MAX_HISTORY_CHARS, max_messages=MAX_HISTORY_MESSAGES):
     """Build bounded chronological context; the full database history is never modified."""
-    selected = []
-    remaining = max(0, max_chars)
+    labels = {"user": "UŽIVATEL", "assistant": "ASISTENT"}
     omitted_messages = max(0, len(messages) - max_messages)
+    omission_note = (
+        f"[Do kontextu bylo vybráno posledních {max_messages} zpráv z {len(messages)}. "
+        "Starší zprávy zůstávají zachované v historii konverzace.]"
+        if omitted_messages else ""
+    )
+    remaining = max(0, max_chars - len(omission_note) - (2 if omission_note else 0))
+    selected = []
     for message in reversed(messages[-max_messages:]):
-        if message.get("role") not in {"user", "assistant"}:
+        role = message.get("role")
+        if role not in labels:
             continue
+        prefix = labels[role] + ":\\n"
+        available = max(0, remaining - len(prefix))
+        if available <= 0:
+            break
         content = (message.get("content") or "").strip()
         attachment_parts = []
         for attachment in message.get("attachments", []):
             extracted = _saved_attachment_text(attachment)
             if extracted:
                 attachment_parts.append(
-                    f"[Dříve přiložený soubor: {attachment.get('original_name', 'soubor')}]\n{extracted}"
+                    f"[Dříve přiložený soubor: {attachment.get('original_name', 'soubor')}]\\n{extracted}"
                 )
         if attachment_parts:
-            content += "\n\n" + "\n\n".join(attachment_parts)
-        if len(content) > remaining:
-            content = content[-remaining:] if remaining else ""
+            content += "\\n\\n" + "\\n\\n".join(attachment_parts)
+        if len(content) > available:
+            content = content[-available:]
         if not content:
             break
-        selected.append((message["role"], content))
-        remaining -= len(content)
+        selected.append((role, content))
+        remaining -= len(prefix) + len(content)
         if remaining <= 0:
             break
     selected.reverse()
     if not selected:
-        return "Žádné předchozí zprávy."
-    labels = {"user": "UŽIVATEL", "assistant": "ASISTENT"}
-    result = "\n\n".join(
-        f"{labels[role]}:\n{content}" for role, content in selected
+        return omission_note or "Žádné předchozí zprávy."
+    result = "\\n\\n".join(
+        f"{labels[role]}:\\n{content}" for role, content in selected
     )
-    if omitted_messages:
-        result = (f"[Do kontextu bylo vybráno posledních {max_messages} zpráv z {len(messages)}. "
-                  "Starší zprávy zůstávají zachované v historii konverzace.]\n\n" + result)
-    return result
-
+    return (omission_note + "\\n\\n" + result) if omission_note else result
 
 def hledej_na_internetu(dotaz):
     dotaz_lower = dotaz.lower()
