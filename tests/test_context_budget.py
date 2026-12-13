@@ -29,7 +29,7 @@ class ContextAssemblyTests(unittest.TestCase):
             {"role": "assistant", "content": "NOVĚJŠÍ ODPOVĚĎ"},
         ]
         result = _build_history_context(messages, max_chars=1000, max_messages=2)
-        self.assertIn("posledních 2 zpráv z 4", result)
+        self.assertIn("nejvýše posledních 2 zpráv", result)
         self.assertNotIn("STARŠÍ DOTAZ", result)
         self.assertLess(result.index("NOVĚJŠÍ DOTAZ"), result.index("NOVĚJŠÍ ODPOVĚĎ"))
 
