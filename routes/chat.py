@@ -157,7 +157,7 @@ def _build_history_context(messages, max_chars=MAX_HISTORY_CHARS, max_messages=M
         role = message.get("role")
         if role not in labels:
             continue
-        prefix = labels[role] + ":\n"
+        prefix = labels[role] + ":\n" + ("\n\n" if selected else "")
         available = max(0, remaining - len(prefix))
         if available <= 0:
             history_truncated = True
