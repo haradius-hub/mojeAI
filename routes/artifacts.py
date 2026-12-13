@@ -27,6 +27,8 @@ FORMATS = {
     "csv": (".csv", "text/csv; charset=utf-8"),
     "docx": (".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
     "odt": (".odt", "application/vnd.oasis.opendocument.text"),
+    "ods": (".ods", "application/vnd.oasis.opendocument.spreadsheet"),
+    "odp": (".odp", "application/vnd.oasis.opendocument.presentation"),
     "pdf": (".pdf", "application/pdf"),
     "rtf": (".rtf", "application/rtf"),
     "xlsx": (".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
@@ -82,6 +84,23 @@ def _write_odt(path, content):
     document.save(path)
 
 def _write_pdf(path, content):
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    import platform
+    font_candidates = [
+        os.path.join(os.environ.get("WINDIR", "C:\\\\Windows"), "Fonts", "arial.ttf"),
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+    ]
+    font_name = "Helvetica"
+    for font_path in font_candidates:
+        if os.path.isfile(font_path):
+            try:
+                pdfmetrics.registerFont(TTFont("MojeAIUnicode", font_path))
+                font_name = "MojeAIUnicode"
+                break
+            except Exception:
+                pass
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.enums import TA_LEFT
@@ -89,8 +108,10 @@ def _write_pdf(path, content):
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
     from xml.sax.saxutils import escape
     styles = getSampleStyleSheet()
-    body = ParagraphStyle("MojeAIBody", parent=styles["BodyText"], fontName="Helvetica",
+    body = ParagraphStyle("MojeAIBody", parent=styles["BodyText"], fontName=font_name,
                           fontSize=9, leading=13, alignment=TA_LEFT, spaceAfter=5)
+    for style_name in ("Heading1", "Heading2"):
+        styles[style_name].fontName = font_name
     story = []
     for line in _plain_lines(content):
         stripped = line.strip()
@@ -137,6 +158,44 @@ def _write_xlsx(path, content):
             sheet.cell(row=row_index, column=col_index, value=value)
     workbook.save(path)
 
+def _write_ods(path, content):
+    from odf.opendocument import OpenDocumentSpreadsheet
+    from odf.table import Table, TableRow, TableCell
+    from odf.text import P
+    from odf.teletype import addTextToElement
+    document = OpenDocumentSpreadsheet()
+    sheet = Table(name="Výstup")
+    for line in _plain_lines(content):
+        row = TableRow()
+        values = next(csv.reader([line], delimiter=",")) if "," in line else [line]
+        for value in values:
+            cell = TableCell()
+            paragraph = P()
+            addTextToElement(paragraph, value)
+            cell.addElement(paragraph)
+            row.addElement(cell)
+        sheet.addElement(row)
+    document.spreadsheet.addElement(sheet)
+    document.save(path)
+
+def _write_odp(path, content):
+    from odf.opendocument import OpenDocumentPresentation
+    from odf.draw import Page, Frame, TextBox
+    from odf.text import P
+    from odf.teletype import addTextToElement
+    document = OpenDocumentPresentation()
+    page = Page(name="Snímek 1", masterpagename="Default")
+    frame = Frame(name="Obsah", anchortype="paragraph", x="1cm", y="1cm", width="24cm", height="16cm")
+    textbox = TextBox()
+    for line in _plain_lines(content):
+        paragraph = P()
+        addTextToElement(paragraph, line)
+        textbox.addElement(paragraph)
+    frame.addElement(textbox)
+    page.addElement(frame)
+    document.presentation.addElement(page)
+    document.save(path)
+
 def _write_pptx(path, content):
     from pptx import Presentation
     from pptx.util import Inches, Pt
@@ -156,6 +215,10 @@ def _write_artifact(path, fmt, content):
         return _write_docx(path, content)
     if fmt == "odt":
         return _write_odt(path, content)
+    if fmt == "ods":
+        return _write_ods(path, content)
+    if fmt == "odp":
+        return _write_odp(path, content)
     if fmt == "pdf":
         return _write_pdf(path, content)
     if fmt == "rtf":
@@ -164,6 +227,12 @@ def _write_artifact(path, fmt, content):
         return _write_xlsx(path, content)
     if fmt == "pptx":
         return _write_pptx(path, content)
+    if fmt == "html" and not re.search(r"<(?:!doctype|html|head|body|main|article|section|div|h[1-6]|p|table|script|style)\\b", content, re.I):
+        from html import escape as html_escape
+        content = ("<!doctype html>\\n<html lang=\\"cs\\">\\n<head><meta charset=\\"utf-8\\">"
+                   "<meta name=\\"viewport\\" content=\\"width=device-width, initial-scale=1\\">"
+                   "<title>Výstup MojeAI</title></head>\\n<body><pre>"
+                   + html_escape(content) + "</pre></body></html>")
     with open(path, "w", encoding="utf-8", newline="") as file:
         file.write(content)
 
@@ -220,7 +289,11 @@ def download_artifact(artifact_id):
     for extension, mime_type in FORMATS.values():
         path = os.path.join(directory, artifact_id + extension)
         if os.path.isfile(path):
+            requested_name = request.args.get("name", "mojeai-vystup" + extension)
+            safe_name = secure_filename(requested_name) or ("mojeai-vystup" + extension)
+            if not safe_name.lower().endswith(extension):
+                safe_name += extension
             return send_file(path, as_attachment=True,
-                             download_name="mojeai-vystup" + extension,
+                             download_name=safe_name,
                              mimetype=mime_type, max_age=0)
     return jsonify({"status": "error", "message": "Soubor nebyl nalezen."}), 404
