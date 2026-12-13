@@ -103,8 +103,8 @@ def _run_provider_request(prompt, model_id, request_id=None):
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 MAX_TOTAL_UPLOAD_BYTES = 50 * 1024 * 1024
 MAX_UPLOAD_COUNT = 10
-MAX_HISTORY_MESSAGES = 12
-MAX_HISTORY_CHARS = 24000
+MAX_HISTORY_MESSAGES = 30
+MAX_HISTORY_CHARS = 60000
 
 
 def _saved_attachment_text(attachment):
@@ -135,11 +135,12 @@ def _saved_attachment_text(attachment):
     return ""
 
 
-def _build_history_context(messages, max_chars=MAX_HISTORY_CHARS):
-    """Build a bounded chronological context; the database history remains complete."""
+def _build_history_context(messages, max_chars=MAX_HISTORY_CHARS, max_messages=MAX_HISTORY_MESSAGES):
+    """Build bounded chronological context; the full database history is never modified."""
     selected = []
-    remaining = max_chars
-    for message in reversed(messages[-MAX_HISTORY_MESSAGES:]):
+    remaining = max(0, max_chars)
+    omitted_messages = max(0, len(messages) - max_messages)
+    for message in reversed(messages[-max_messages:]):
         if message.get("role") not in {"user", "assistant"}:
             continue
         content = (message.get("content") or "").strip()
@@ -153,7 +154,7 @@ def _build_history_context(messages, max_chars=MAX_HISTORY_CHARS):
         if attachment_parts:
             content += "\n\n" + "\n\n".join(attachment_parts)
         if len(content) > remaining:
-            content = content[-remaining:]
+            content = content[-remaining:] if remaining else ""
         if not content:
             break
         selected.append((message["role"], content))
@@ -164,9 +165,13 @@ def _build_history_context(messages, max_chars=MAX_HISTORY_CHARS):
     if not selected:
         return "Žádné předchozí zprávy."
     labels = {"user": "UŽIVATEL", "assistant": "ASISTENT"}
-    return "\n\n".join(
+    result = "\n\n".join(
         f"{labels[role]}:\n{content}" for role, content in selected
     )
+    if omitted_messages:
+        result = (f"[Do kontextu bylo vybráno posledních {max_messages} zpráv z {len(messages)}. "
+                  "Starší zprávy zůstávají zachované v historii konverzace.]\n\n" + result)
+    return result
 
 
 def hledej_na_internetu(dotaz):
@@ -249,8 +254,9 @@ def chat():
         model_info = None  # Cesta modelu se nikdy nepřebírá od klienta.
         nahrane_soubory = []
 
-    if not isinstance(dotaz, str) or len(dotaz) > 20000:
-        return jsonify({'odpoved': 'Dotaz musí být text do 20 000 znaků.'}), 400
+    max_query_chars = int(Config.nacti().get("max_query_chars", 40000))
+    if not isinstance(dotaz, str) or len(dotaz) > max_query_chars:
+        return jsonify({'odpoved': f'Dotaz musí být text do {max_query_chars:,} znaků.'}), 400
     if not isinstance(model_id, str) or len(model_id) > 200:
         return jsonify({'odpoved': 'Neplatný identifikátor modelu.'}), 400
     if not isinstance(force_search, bool):
@@ -405,16 +411,17 @@ def chat():
         except ConversationError as exc:
             return jsonify({'odpoved': str(exc)}), 400
 
+    history_message_limit = int(config.get("max_history_messages", MAX_HISTORY_MESSAGES))
     if conversation_id:
         try:
             if branch_mode:
                 previous_messages = conversation_manager.get_message_chain(
                     conversation_id, end_message_id=parent_message_id,
-                    limit=MAX_HISTORY_MESSAGES
+                    limit=history_message_limit
                 )
             else:
                 recent_messages = conversation_manager.get_recent_messages(
-                    conversation_id, limit=MAX_HISTORY_MESSAGES
+                    conversation_id, limit=history_message_limit
                 )
                 parent_message_id = (
                     recent_messages[-1]["id"]
@@ -424,27 +431,46 @@ def chat():
                 previous_messages = (
                     conversation_manager.get_message_chain(
                         conversation_id, end_message_id=parent_message_id,
-                        limit=MAX_HISTORY_MESSAGES
+                        limit=history_message_limit
                     )
                     if parent_message_id else []
                 )
         except ConversationError as exc:
             return jsonify({'odpoved': str(exc)}), 400
 
-    history_budget = MAX_HISTORY_CHARS
-    if model_id.startswith(("ollama/", "lokalni_")):
-        try:
-            local_context_size = max(512, int(config.get("n_ctx", 2048)))
-        except (TypeError, ValueError):
-            local_context_size = 2048
-        history_budget = min(MAX_HISTORY_CHARS, local_context_size)
-        file_budget = min(100000, local_context_size * 2)
-        if len(text_ze_souboru) > file_budget:
-            text_ze_souboru = (
-                text_ze_souboru[:file_budget]
-                + "\n[Obsah souboru byl zkrácen podle velikosti kontextu lokálního modelu.]"
-            )
-    historie_info = _build_history_context(previous_messages, history_budget)
+    # Rozpočet se počítá odděleně od úplné historie v DB. Přibližně 4 znaky/token;
+    # skutečný tokenizer se může lišit, proto ponecháváme rezervu.
+    try:
+        if model_id.startswith(("ollama/", "lokalni_")):
+            context_tokens = max(512, int(config.get("n_ctx", 2048)))
+        else:
+            context_tokens = max(4096, int(config.get("cloud_context_tokens", 32768)))
+        response_reserve = max(512, int(config.get("response_reserve_tokens", 4096)))
+        input_budget_chars = max(4000, (context_tokens - min(response_reserve, context_tokens - 512)) * 4)
+    except (TypeError, ValueError):
+        input_budget_chars = 100000
+
+    attachment_budget = min(
+        int(config.get("max_attachment_context_chars", 30000)),
+        max(1000, input_budget_chars // 3)
+    )
+    if len(text_ze_souboru) > attachment_budget:
+        text_ze_souboru = (
+            text_ze_souboru[:attachment_budget]
+            + "\n[Obsah příloh byl zkrácen podle nastaveného rozpočtu kontextu. Původní soubory zůstávají uložené.]"
+        )
+
+    fixed_context_chars = (
+        len(config.get("system_prompt", "")) + len(kontext) + len(internet_info)
+        + len(text_ze_souboru) + len(dotaz) + 1500
+    )
+    history_budget = min(
+        int(config.get("max_history_chars", MAX_HISTORY_CHARS)),
+        max(0, input_budget_chars - fixed_context_chars)
+    )
+    historie_info = _build_history_context(
+        previous_messages, history_budget, history_message_limit
+    )
     soubor_info = (
         f"\nOBSAH NAHRANÉHO SOUBORU:\n{text_ze_souboru}\n"
         if text_ze_souboru else ""
