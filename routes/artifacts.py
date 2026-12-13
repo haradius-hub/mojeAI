@@ -89,8 +89,8 @@ def _write_pdf(path, content):
     import platform
     import reportlab
     font_candidates = [
+        os.path.join(os.environ.get("WINDIR", r"C:\\Windows"), "Fonts", "arial.ttf"),
         os.path.join(os.path.dirname(reportlab.__file__), "fonts", "Vera.ttf"),
-        os.path.join(os.environ.get("WINDIR", "C:\\\\Windows"), "Fonts", "arial.ttf"),
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
     ]
