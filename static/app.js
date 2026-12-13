@@ -749,7 +749,7 @@ async function vytvorSouborZOdpovedi() {
             throw new Error(data.message || 'HTTP ' + res.status);
         }
         const link = document.createElement('a');
-        link.href = data.download_url;
+        link.href = data.download_url + '?name=' + encodeURIComponent(data.filename);
         link.download = data.filename;
         document.body.appendChild(link);
         link.click();
