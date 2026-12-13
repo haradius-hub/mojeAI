@@ -6,8 +6,16 @@ import platform
 from flask import Blueprint, request, jsonify
 from config import Config
 from core.providers import Providers
+from core.memory import memory_manager
+from core.cpu_compat import backend_status
 
 config_bp = Blueprint('config', __name__)
+
+@config_bp.route('/api/backend-info', methods=['GET'])
+def get_backend_info():
+    """Informace o CPU a bezpečnosti lokálního llama.cpp backendu."""
+    return jsonify(backend_status())
+
 
 @config_bp.route('/api/config', methods=['GET'])
 def get_config():
@@ -17,7 +25,11 @@ def get_config():
         model.pop('info', None)
     return jsonify({
         'config': Config.nacti(),
-        'dostupne_modele': modely
+        'dostupne_modele': modely,
+        'dostupne_embedding_modely': [
+            {key: value for key, value in item.items() if key != 'cesta'}
+            for item in Config.dostupne_embedding_modely()
+        ]
     })
 
 @config_bp.route('/api/config', methods=['POST'])
@@ -30,7 +42,7 @@ def set_config():
     povolene = {
         'internet': bool, 'smart_search': bool, 'pouzit_gpu': bool,
         'max_vzpominek': int, 'gpu_vrstev': int, 'n_ctx': int,
-        'n_threads': int, 'vychozi_model': str,
+        'n_threads': int, 'vychozi_model': str, 'embedding_model': str,
     }
     limity = {
         'max_vzpominek': (0, 30), 'gpu_vrstev': (0, 200),
@@ -48,8 +60,14 @@ def set_config():
                 return jsonify({'status': 'error', 'zprava': f'Hodnota {key} je mimo povolený rozsah.'}), 400
         elif not isinstance(value, expected):
             return jsonify({'status': 'error', 'zprava': f'Neplatná hodnota: {key}'}), 400
+        if key == 'embedding_model':
+            dostupne = {item['id'] for item in Config.dostupne_embedding_modely()}
+            if value not in dostupne:
+                return jsonify({'status': 'error', 'zprava': 'Vybraný embeddingový model není v pomocné složce dostupný.'}), 400
         config[key] = value
     Config.uloz(config)
+    if 'embedding_model' in data:
+        memory_manager.zmen_model()
     return jsonify({'status': 'ok', 'config': config})
 
 @config_bp.route('/api/config/keys', methods=['POST'])

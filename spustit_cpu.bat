@@ -1,133 +1,71 @@
 @echo off
-title MojeAI - Přenosný AI asistent (CPU)
-setlocal enabledelayedexpansion
+setlocal
+cd /d "%~dp0"
+title MojeAI - Systemovy Python (izolovane prostredi)
 
-:: ============================================================
-::    MOJEAI - Přenosný AI asistent (CPU verze)
-:: ============================================================
 echo.
 echo ============================================================
-echo    MOJEAI - Přenosný AI asistent (CPU verze)
+echo    MOJEAI - SYSTEMOVY PYTHON (IZOLOVANE PROSTREDI)
 echo ============================================================
 echo.
 
-:: Kontrola Pythonu
-python --version > nul 2>&1
-if errorlevel 1 (
-    echo CHYBA: Python neni nainstalovany!
-    echo Stahni si ho z https://python.org
-    pause
-    exit /b 1
+where py >nul 2>&1
+if not errorlevel 1 (
+    set "PYTHON_CMD=py -3"
+) else (
+    where python >nul 2>&1
+    if errorlevel 1 (
+        echo [CHYBA] Python nebyl nalezen. Nainstaluj Python a povol PATH.
+        pause
+        exit /b 1
+    )
+    set "PYTHON_CMD=python"
 )
 
-:: Instalace zavislosti
-echo.
-echo ============================================================
-echo   INSTALACE ZAVISLOSTI (CPU verze)
-echo ============================================================
-echo Instaluji zavislosti (muze to trvat 5-10 minut)...
-pip install -r requirements.txt --no-warn-script-location
-
-if errorlevel 1 (
-    echo.
-    echo CHYBA: Instalace selhala!
-    pause
-    exit /b 1
+if not exist ".venv-system\Scripts\python.exe" (
+    echo Vytvarim izolovane prostredi .venv-system...
+    %PYTHON_CMD% -m venv .venv-system
+    if errorlevel 1 (
+        echo [CHYBA] Vytvoreni virtualniho prostredi selhalo.
+        pause
+        exit /b 1
+    )
 )
 
-:: Spusteni serveru
+set "VENV_PYTHON=%CD%\.venv-system\Scripts\python.exe"
+echo Pouzivam izolovane zavislosti v .venv-system.
+echo Aktualizuji pip...
+"%VENV_PYTHON%" -m pip install --upgrade pip
+if errorlevel 1 goto :install_error
+
 echo.
-echo ============================================================
-echo   SPOUSTENI SERVERU
-echo ============================================================
+echo Instaluji nebo aktualizuji zavislosti mojeAI...
+"%VENV_PYTHON%" -m pip install -r requirements.txt
+if errorlevel 1 goto :install_error
+
+echo.
 echo Spoustim server v novem okne...
-start "MojeAI - Server (CPU)" cmd /k python app.py
+start "MojeAI - Server (System Python)" /D "%CD%" cmd /k ""%VENV_PYTHON%" app.py"
 
-:: Cekani na server
-echo Cekam na nastartovani serveru (8 sekund)...
-timeout /t 8 /nobreak > nul
-
-:: ============================================================
-::   VYBER PROHLIZECE
-:: ============================================================
 echo.
 echo ============================================================
 echo    VYBER PROHLIZECE
 echo ============================================================
-
-set "pocet=0"
-
-for /d %%i in ("www\*") do (
-    if exist "%%i\*.exe" (
-        for %%f in ("%%i\*.exe") do (
-            set /a pocet+=1
-            set "cesta_!pocet!=%%f"
-            set "nazev_!pocet!=%%~nxf"
-            echo   !pocet!. %%~nxf
-        )
-    )
+"%VENV_PYTHON%" browser_launcher.py --wait
+if errorlevel 1 (
+    echo [VAROVANI] Server se nepodarilo overit nebo otevrit prohlizec.
 )
-
-set /a pocet+=1
-set "cesta_!pocet!=system"
-set "nazev_!pocet!=Systemovy prohlizec"
-echo   !pocet!. Systemovy prohlizec
-
-set /a pocet+=1
-set "cesta_!pocet!=none"
-set "nazev_!pocet!=Zadny - otevru si sam"
-echo   !pocet!. Zadny - otevru si sam
 
 echo.
-echo ============================================================
-echo.
-
-set "vyber="
-set /p "vyber=Zadej cislo (1-%pocet%) nebo Enter pro prvni: "
-
-if "%vyber%"=="" set "vyber=1"
-
-set "test="
-set /a test=%vyber% 2>nul
-if not "%test%"=="%vyber%" (
-    echo Neplatna volba! Pouzivam prvni...
-    set "vyber=1"
-)
-
-if %vyber% lss 1 set "vyber=1"
-if %vyber% gtr %pocet% set "vyber=1"
-
-set "cesta=!cesta_%vyber%!"
-set "nazev=!nazev_%vyber%!"
-
-echo.
-echo ============================================================
-echo Spoustim: %nazev%
-echo ============================================================
-
-if "%cesta%"=="system" (
-    start http://localhost:5000
-    goto :konec
-)
-
-if "%cesta%"=="none" (
-    echo Otevri si prohlizec na: http://localhost:5000
-    goto :konec
-)
-
-if exist "%cesta%" (
-    echo Spoustim %nazev%...
-    start "" "%cesta%" http://localhost:5000
-    goto :konec
-)
-
-start http://localhost:5000
-
-:konec
-echo.
-echo ============================================================
-echo Server bezi na: http://localhost:5000
+echo Server bezi na http://127.0.0.1:5000
 echo Pro ukonceni zavri okno serveru.
-echo ============================================================
 echo.
 pause
+exit /b 0
+
+:install_error
+echo.
+echo [CHYBA] Instalace zavislosti selhala.
+echo Ostatni Python aplikace nebyly zmeneny; balicky jsou pouze v .venv-system.
+pause
+exit /b 1

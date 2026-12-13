@@ -7,7 +7,7 @@ import os
 from huggingface_hub import hf_hub_download
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-MODELY_DIR = os.path.join(BASE_DIR, "modely")
+MODELY_DIR = os.path.join(BASE_DIR, "modely", "auxiliary", "embeddings")
 os.makedirs(MODELY_DIR, exist_ok=True)
 
 print("Stahuji model nomic-embed-text-v1.5.Q8_0.gguf (muze to trvat chvilku)...")

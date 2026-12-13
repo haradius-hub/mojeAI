@@ -13,11 +13,40 @@
 
 <!-- Samotný panel (už jen jednou) -->
 <div class="sidebar" id="sidebar">
-    <h2>⚙️ Nastavení</h2>
-    
+    <div class="sidebar-navigation">
+        <div class="sidebar-caption" id="sidebarSectionTitle">Konverzace</div>
+        <div class="sidebar-tabs">
+            <button type="button" id="conversationsTab" class="sidebar-tab active" onclick="prepniPanel('conversations')">💬 Chaty</button>
+            <button type="button" id="settingsTab" class="sidebar-tab" onclick="prepniPanel('settings')">⚙️ Nastavení</button>
+        </div>
+    </div>
+
+    <div id="conversationsPanel" class="sidebar-panel">
+        <button type="button" class="new-chat-button" onclick="novyChat()">＋ Nový chat</button>
+        <input type="search" id="conversationSearch" class="conversation-search" placeholder="Hledat v konverzacích…">
+        <div class="conversation-group">
+            <div class="conversation-group-title">📌 Připnuté</div>
+            <div id="pinnedConversations" class="conversation-list"></div>
+        </div>
+        <div class="conversation-group">
+            <div class="conversation-group-title">Nedávné</div>
+            <div id="recentConversations" class="conversation-list"></div>
+        </div>
+    </div>
+
+    <div id="settingsPanel" class="sidebar-panel" hidden>
     <label>🧠 Model</label>
     <select id="modelSelect"><option value="">Načítám...</option></select>
     
+    <div class="section">
+        <label>🧩 Embeddingový model paměti</label>
+        <select id="embeddingModelSelect" onchange="ulozEmbeddingModel()"><option value="">Načítám...</option></select>
+        <div style="font-size:11px;color:#8b949e;margin-top:4px;">Samostatný model pro vektorové vyhledávání. Soubory GGUF patří do modely/auxiliary/embeddings/.</div>
+        <button class="secondary" id="reindexMemoryButton" onclick="preindexujPamet()">↻ Přepočítat vektory uložené paměti</button>
+        <div id="embeddingModelStatus" style="font-size:11px;color:#8b949e;margin-top:4px;"></div>
+        <div id="nativeBackendStatus" style="font-size:11px;color:#8b949e;margin-top:6px;padding:7px;background:#161b22;border-radius:6px;">Kontrola kompatibility CPU backendu…</div>
+    </div>
+
     <div class="section">
         <label>🔑 API klíč pro zvolený model</label>
         <input type="password" id="apiKlic" placeholder="Vlož API klíč...">
@@ -30,7 +59,7 @@
         <div class="flex-row">
             <input type="text" id="slozkaCesta" placeholder="Cesta ke složce (např. C:\Projekty)">
         </div>
-        <button class="secondary" onclick="pridatSlozku()">➕ Připojit složku</button>
+        <button class="secondary" onclick="otevritDialogSlozky()">➕ Připojit složku</button>
         <div id="slozkyList" style="font-size:12px;color:#8b949e;margin-top:6px;"></div>
     </div>
     
@@ -77,6 +106,7 @@
         </div>
         <div class="memory-box" id="memoryList"><div style="color:#8b949e;font-size:12px;">Načítám...</div></div>
     </div>
+    </div>
 </div>
 
 <div class="chat">
@@ -87,13 +117,18 @@
         <h1>🤖 MojeAI</h1>
         <span class="status-badge" id="modelStatus">📍 Načítám...</span>
     </div>
+    <div id="fileDropOverlay" class="file-drop-overlay" hidden aria-hidden="true">
+        <div class="file-drop-message">📎<strong>Pusť soubor pro připojení</strong><span>Stejně jako při výběru přes tlačítko přílohy</span></div>
+    </div>
     <div class="chat-messages" id="messages">
         <div class="message assistant">👋 Ahoj! Zeptej se mě na cokoli. Mám přístup k tvé paměti a připojeným složkám.<span class="time">Právě teď</span></div>
     </div>
     <div class="chat-input">
-        <input type="file" id="fileInput" style="display: none;" accept=".pdf,.txt,.md,.py,.csv">
+        <input type="file" id="fileInput" multiple style="display: none;" accept=".pdf,.txt,.md,.py,.csv,.htm,.html,.css,.js,.docx,.xlsx,.pptx,.odt,.ods,.odp">
+        <div id="attachmentPreview" class="attachment-preview" hidden aria-live="polite"></div>
         <button onclick="document.getElementById('fileInput').click()" title="Nahrát soubor" style="background:transparent; border:1px solid #30363d; padding: 8px; border-radius: 8px; color:#8b949e; cursor:pointer;">📎</button>
         <textarea id="userInput" rows="2" placeholder="Napiš otázku... (Pro hledání na netu začni s //, Shift+Enter pro nový řádek)"></textarea>
+        <button id="stopRequestButton" class="stop-request-button" onclick="zastavPozadavek()" title="Ukončí místní proces požadavku. Vzdálená služba už může přijatý požadavek dále zpracovávat." hidden>⏹ Zastavit</button>
         <button onclick="poslatDotaz()">➤ Odeslat</button>
     </div>
     <div class="footer">

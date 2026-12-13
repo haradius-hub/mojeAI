@@ -1,17 +1,173 @@
 # routes/chat.py
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, send_file
 from config import Config
 from core.memory import memory_manager
 from core.providers import Providers
+from core.conversations import conversation_manager, ConversationError
+from core.file_processing import extract_document_text
 from datetime import datetime
+import multiprocessing
+import threading
+import queue
 import requests
 import os
+import shutil
 import tempfile
 from werkzeug.utils import secure_filename
 import json
+import hashlib
+import uuid
 from ddgs import DDGS
 
 chat_bp = Blueprint('chat', __name__)
+
+_provider_processes = {}
+_cancelled_provider_requests = set()
+_finished_provider_requests = set()
+_provider_process_lock = threading.Lock()
+
+
+def _provider_process_worker(result_queue, prompt, model_id):
+    try:
+        result_queue.put({"ok": True, "answer": Providers.generuj(prompt, model_id)})
+    except BaseException as exc:
+        result_queue.put({
+            "ok": False,
+            "error": f"{type(exc).__name__}: {exc}",
+        })
+
+
+def _run_provider_request(prompt, model_id, request_id=None):
+    """Run cancellable browser requests in a child process; tests may call inline."""
+    if not request_id:
+        return Providers.generuj(prompt, model_id), False
+
+    context = multiprocessing.get_context("spawn")
+    result_queue = context.Queue()
+    process = context.Process(
+        target=_provider_process_worker,
+        args=(result_queue, prompt, model_id),
+        daemon=True,
+    )
+    with _provider_process_lock:
+        if request_id in _cancelled_provider_requests:
+            _cancelled_provider_requests.discard(request_id)
+            _finished_provider_requests.add(request_id)
+            result_queue.close()
+            return "⏹ Požadavek byl přerušen.", True
+        if request_id in _provider_processes:
+            result_queue.close()
+            raise RuntimeError("Požadavek s tímto ID již běží.")
+        _provider_processes[request_id] = process
+
+    started = False
+    try:
+        process.start()
+        started = True
+        with _provider_process_lock:
+            cancelled_before_startup_finished = request_id in _cancelled_provider_requests
+        if cancelled_before_startup_finished and process.is_alive():
+            process.terminate()
+        while process.is_alive():
+            process.join(timeout=0.2)
+        process.join()
+        with _provider_process_lock:
+            cancelled = request_id in _cancelled_provider_requests
+            _cancelled_provider_requests.discard(request_id)
+        if cancelled:
+            return "⏹ Požadavek byl přerušen uživatelem.", True
+        try:
+            result = result_queue.get(timeout=2)
+        except queue.Empty as exc:
+            raise RuntimeError(
+                "Proces modelu skončil bez výsledku. Zkus požadavek zopakovat."
+            ) from exc
+        if not result.get("ok"):
+            raise RuntimeError(result.get("error", "Neznámá chyba procesu modelu."))
+        return result.get("answer"), False
+    finally:
+        with _provider_process_lock:
+            _provider_processes.pop(request_id, None)
+            _cancelled_provider_requests.discard(request_id)
+            _finished_provider_requests.add(request_id)
+            if len(_finished_provider_requests) > 1000:
+                _finished_provider_requests.pop()
+        result_queue.close()
+        if started:
+            if process.is_alive():
+                process.terminate()
+                process.join(timeout=2)
+            process.close()
+
+
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_TOTAL_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_UPLOAD_COUNT = 10
+MAX_HISTORY_MESSAGES = 12
+MAX_HISTORY_CHARS = 24000
+
+
+def _saved_attachment_text(attachment):
+    """Read only supported text/document attachments from the managed data directory."""
+    relative = attachment.get("storage_path", "")
+    root = os.path.realpath(Config.DATA_DIR)
+    path = os.path.realpath(os.path.join(root, relative))
+    if os.path.commonpath([root, path]) != root or not os.path.isfile(path):
+        return ""
+    extension = os.path.splitext(attachment.get("original_name", ""))[1].lower()
+    try:
+        if extension == ".pdf":
+            from pypdf import PdfReader
+            reader = PdfReader(path)
+            return "\n".join((page.extract_text() or "") for page in reader.pages[:100])[:12000]
+        if extension in {".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp"}:
+            return extract_document_text(path, extension)[:12000]
+        if extension in {
+            ".txt", ".md", ".py", ".csv", ".htm", ".html", ".css", ".js"
+        }:
+            with open(path, "r", encoding="utf-8-sig") as file:
+                return file.read(12000)
+    except Exception as exc:
+        print(
+            f"[VAROVANI] Starší přílohu {attachment.get('original_name', '')} "
+            f"nelze načíst: {type(exc).__name__}: {exc}"
+        )
+    return ""
+
+
+def _build_history_context(messages, max_chars=MAX_HISTORY_CHARS):
+    """Build a bounded chronological context; the database history remains complete."""
+    selected = []
+    remaining = max_chars
+    for message in reversed(messages[-MAX_HISTORY_MESSAGES:]):
+        if message.get("role") not in {"user", "assistant"}:
+            continue
+        content = (message.get("content") or "").strip()
+        attachment_parts = []
+        for attachment in message.get("attachments", []):
+            extracted = _saved_attachment_text(attachment)
+            if extracted:
+                attachment_parts.append(
+                    f"[Dříve přiložený soubor: {attachment.get('original_name', 'soubor')}]\n{extracted}"
+                )
+        if attachment_parts:
+            content += "\n\n" + "\n\n".join(attachment_parts)
+        if len(content) > remaining:
+            content = content[-remaining:]
+        if not content:
+            break
+        selected.append((message["role"], content))
+        remaining -= len(content)
+        if remaining <= 0:
+            break
+    selected.reverse()
+    if not selected:
+        return "Žádné předchozí zprávy."
+    labels = {"user": "UŽIVATEL", "assistant": "ASISTENT"}
+    return "\n\n".join(
+        f"{labels[role]}:\n{content}" for role, content in selected
+    )
+
 
 def hledej_na_internetu(dotaz):
     dotaz_lower = dotaz.lower()
@@ -71,8 +227,13 @@ def chat():
         dotaz = request.form.get('dotaz', '')
         model_id = request.form.get('model', 'gemini')
         force_search = request.form.get('force_search') == 'true'
+        conversation_id = request.form.get('conversation_id') or None
+        branch_mode = request.form.get('branch_mode') == 'true'
+        parent_message_id = request.form.get('parent_message_id') or None
+        source_message_id = request.form.get('source_message_id') or None
+        request_id = request.form.get('request_id') or None
         model_info = None  # Cesta modelu se nikdy nepřebírá od klienta.
-        nahrany_soubor = request.files.get('file')
+        nahrane_soubory = [soubor for soubor in (request.files.getlist('files') + request.files.getlist('file')) if soubor and soubor.filename]
     else:
         data = request.get_json(silent=True) or {}
         if not isinstance(data, dict):
@@ -80,8 +241,13 @@ def chat():
         dotaz = data.get('dotaz', '')
         model_id = data.get('model', 'gemini')
         force_search = data.get('force_search', False)
+        conversation_id = data.get('conversation_id') or None
+        branch_mode = data.get('branch_mode', False)
+        parent_message_id = data.get('parent_message_id')
+        source_message_id = data.get('source_message_id')
+        request_id = data.get('request_id')
         model_info = None  # Cesta modelu se nikdy nepřebírá od klienta.
-        nahrany_soubor = None
+        nahrane_soubory = []
 
     if not isinstance(dotaz, str) or len(dotaz) > 20000:
         return jsonify({'odpoved': 'Dotaz musí být text do 20 000 znaků.'}), 400
@@ -89,21 +255,61 @@ def chat():
         return jsonify({'odpoved': 'Neplatný identifikátor modelu.'}), 400
     if not isinstance(force_search, bool):
         return jsonify({'odpoved': 'Neplatná hodnota force_search.'}), 400
-    if not dotaz and not nahrany_soubor:
+    if not isinstance(branch_mode, bool):
+        return jsonify({'odpoved': 'Neplatná hodnota branch_mode.'}), 400
+    if parent_message_id is not None and (
+        not isinstance(parent_message_id, str) or not parent_message_id.strip()
+        or len(parent_message_id) > 128
+    ):
+        return jsonify({'odpoved': 'Neplatné ID výchozí zprávy.'}), 400
+    if not branch_mode and (parent_message_id is not None or source_message_id is not None):
+        return jsonify({'odpoved': 'Výchozí zpráva vyžaduje režim nové větve.'}), 400
+    if source_message_id is not None and (
+        not isinstance(source_message_id, str) or not source_message_id.strip()
+        or len(source_message_id) > 128
+    ):
+        return jsonify({'odpoved': 'Neplatné ID původní zprávy.'}), 400
+    if request_id is not None and (
+        not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 128
+    ):
+        return jsonify({'odpoved': 'Neplatné ID požadavku.'}), 400
+    if conversation_id is not None and (
+        not isinstance(conversation_id, str) or not conversation_id.strip()
+        or len(conversation_id) > 128
+    ):
+        return jsonify({'odpoved': 'Neplatné ID konverzace.'}), 400
+    if not dotaz and not nahrane_soubory:
         return jsonify({'odpoved': 'Prosim napis otazku nebo nahraj soubor.'})
 
-    text_ze_souboru = ""
-    if nahrany_soubor:
+    if len(nahrane_soubory) > MAX_UPLOAD_COUNT:
+        return jsonify({'odpoved': f'Lze přiložit nejvýše {MAX_UPLOAD_COUNT} souborů najednou.'}), 413
+
+    text_casti_souboru = []
+    upload_items = []
+    celkova_velikost = 0
+    povolene_pripony = {
+        '.pdf', '.txt', '.md', '.py', '.csv', '.htm', '.html', '.css', '.js',
+        '.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp'
+    }
+
+    for nahrany_soubor in nahrane_soubory:
         puvodni_nazev = secure_filename(nahrany_soubor.filename or '')
         pripona = os.path.splitext(puvodni_nazev)[1].lower()
-        povolene_pripony = {'.pdf', '.txt', '.md', '.py', '.csv'}
         if pripona not in povolene_pripony:
-            return jsonify({'odpoved': 'Nepodporovaný typ souboru.'}), 400
+            return jsonify({'odpoved': f'Nepodporovaný typ souboru: {puvodni_nazev or "soubor"}.'}), 400
+
         temp_file = tempfile.NamedTemporaryFile(prefix='mojeai_', suffix=pripona, delete=False)
         cesta = temp_file.name
         temp_file.close()
         try:
             nahrany_soubor.save(cesta)
+            upload_size = os.path.getsize(cesta)
+            celkova_velikost += upload_size
+            if upload_size > MAX_UPLOAD_BYTES:
+                return jsonify({'odpoved': f'Soubor {puvodni_nazev} překračuje limit 25 MB.'}), 413
+            if celkova_velikost > MAX_TOTAL_UPLOAD_BYTES:
+                return jsonify({'odpoved': 'Celková velikost příloh překračuje limit 50 MB.'}), 413
+
             if pripona == '.pdf':
                 from pypdf import PdfReader
                 reader = PdfReader(cesta)
@@ -115,16 +321,39 @@ def chat():
                     zbyva -= len(casti[-1])
                     if zbyva <= 0:
                         break
-                text_ze_souboru = "\n".join(casti)
+                obsah = "\n".join(casti)
+            elif pripona in {'.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp'}:
+                obsah = extract_document_text(cesta, pripona)
             else:
-                with open(cesta, 'r', encoding='utf-8') as f:
-                    text_ze_souboru = f.read(100001)
-                if len(text_ze_souboru) > 100000:
-                    return jsonify({'odpoved': 'Textový obsah souboru překračuje limit 100 000 znaků.'}), 413
+                with open(cesta, 'r', encoding='utf-8-sig') as f:
+                    obsah = f.read(100001)
+                if len(obsah) > 100000:
+                    return jsonify({'odpoved': f'Textový obsah souboru {puvodni_nazev} překračuje limit 100 000 znaků.'}), 413
+
+            with open(cesta, 'rb') as uploaded_file:
+                upload_bytes = uploaded_file.read()
+            original_name = (nahrany_soubor.filename or 'soubor')[:255]
+            upload_items.append({
+                'bytes': upload_bytes,
+                'original_name': original_name,
+                'mime_type': nahrany_soubor.mimetype,
+                'extension': pripona,
+            })
+            if obsah:
+                text_casti_souboru.append(
+                    f"[Soubor: {original_name}]\n{obsah}"
+                )
+        except ValueError as e:
+            kod = 413 if 'překračuje limit' in str(e) or 'překračuje bezpečnostní limit' in str(e) else 400
+            return jsonify({'odpoved': str(e)}), kod
         except Exception as e:
-            text_ze_souboru = f"[Chyba při čtení souboru: {e}]"
+            print(f"[CHYBA] Nepodařilo se přečíst nahraný soubor {puvodni_nazev}: {type(e).__name__}: {e}")
+            return jsonify({'odpoved': f'Soubor {puvodni_nazev or "soubor"} se nepodařilo přečíst. Může být poškozený nebo mít nepodporovaný obsah.'}), 400
         finally:
-            if os.path.exists(cesta): os.remove(cesta)
+            if os.path.exists(cesta):
+                os.remove(cesta)
+
+    text_ze_souboru = "\n\n".join(text_casti_souboru)
 
     config = Config.nacti()
     ted = datetime.now().strftime("%d.%m.%Y %H:%M")
@@ -141,20 +370,451 @@ def chat():
 
     vzpominky = memory_manager.hledej(dotaz, pocet=config.get("max_vzpominek", 5))
     kontext = "\n".join(vzpominky) if vzpominky else "Zadne relevantni vzpominky."
-    
-    soubor_info = f"\nOBSAH NAHRANÉHO SOUBORU:\n{text_ze_souboru}\n" if text_ze_souboru else ""
+
+    previous_messages = []
+    source_message = None
+    if source_message_id:
+        if not conversation_id or not branch_mode:
+            return jsonify({'odpoved': 'Původní přílohy lze převzít pouze při úpravě zprávy v existujícím chatu.'}), 400
+        try:
+            source_message = conversation_manager.get_message(source_message_id)
+            source_parent_id = source_message.get("parent_message_id") or None
+            requested_parent_id = parent_message_id or None
+            if (
+                source_message.get("conversation_id") != conversation_id
+                or source_message.get("role") != "user"
+                or (
+                    requested_parent_id is not None
+                    and requested_parent_id != source_parent_id
+                )
+            ):
+                return jsonify({'odpoved': 'Původní zpráva neodpovídá zvolené větvi konverzace.'}), 400
+
+            # The stored message is authoritative. This also handles older clients
+            # that omit a null parent ID when correcting a root message.
+            parent_message_id = source_parent_id
+            copied_text = []
+            for attachment in source_message.get("attachments", []):
+                extracted = _saved_attachment_text(attachment)
+                if extracted:
+                    copied_text.append(
+                        f"[Původně přiložený soubor: {attachment.get('original_name', 'soubor')}]\n{extracted}"
+                    )
+            if copied_text:
+                text_ze_souboru = "\n\n".join([text_ze_souboru, *copied_text]).strip()
+        except ConversationError as exc:
+            return jsonify({'odpoved': str(exc)}), 400
+
+    if conversation_id:
+        try:
+            if branch_mode:
+                previous_messages = conversation_manager.get_message_chain(
+                    conversation_id, end_message_id=parent_message_id,
+                    limit=MAX_HISTORY_MESSAGES
+                )
+            else:
+                recent_messages = conversation_manager.get_recent_messages(
+                    conversation_id, limit=MAX_HISTORY_MESSAGES
+                )
+                parent_message_id = (
+                    recent_messages[-1]["id"]
+                    if recent_messages and recent_messages[-1].get("role") == "assistant"
+                    else None
+                )
+                previous_messages = (
+                    conversation_manager.get_message_chain(
+                        conversation_id, end_message_id=parent_message_id,
+                        limit=MAX_HISTORY_MESSAGES
+                    )
+                    if parent_message_id else []
+                )
+        except ConversationError as exc:
+            return jsonify({'odpoved': str(exc)}), 400
+
+    history_budget = MAX_HISTORY_CHARS
+    if model_id.startswith(("ollama/", "lokalni_")):
+        try:
+            local_context_size = max(512, int(config.get("n_ctx", 2048)))
+        except (TypeError, ValueError):
+            local_context_size = 2048
+        history_budget = min(MAX_HISTORY_CHARS, local_context_size)
+        file_budget = min(100000, local_context_size * 2)
+        if len(text_ze_souboru) > file_budget:
+            text_ze_souboru = (
+                text_ze_souboru[:file_budget]
+                + "\n[Obsah souboru byl zkrácen podle velikosti kontextu lokálního modelu.]"
+            )
+    historie_info = _build_history_context(previous_messages, history_budget)
+    soubor_info = (
+        f"\nOBSAH NAHRANÉHO SOUBORU:\n{text_ze_souboru}\n"
+        if text_ze_souboru else ""
+    )
 
     prompt = f"""{config.get('system_prompt')}
 Aktualni datum a cas: {ted}
 PAMET:
 {kontext}
 {internet_info}
+PŘEDCHOZÍ PRŮBĚH KONVERZACE:
+{historie_info}
 {soubor_info}
 OTAZKA: {dotaz}
 ODPOVED:"""
-    
+
+    # Uživatelova zpráva se uloží před voláním modelu.
+    try:
+        if not conversation_id:
+            nazev = (dotaz.strip() or (upload_items[0]['original_name'] if upload_items else '') or "Nová konverzace")[:200]
+            conversation = conversation_manager.create_conversation(title=nazev)
+            conversation_id = conversation["id"]
+
+        provider = (
+            "ollama" if model_id.startswith("ollama/")
+            else "local" if model_id.startswith("lokalni_")
+            else model_id
+        )
+        user_message = conversation_manager.add_message(
+            conversation_id, "user", dotaz, parent_message_id=parent_message_id,
+            provider=provider, model=model_id,
+            usage_json=json.dumps({"force_search": force_search}, ensure_ascii=False)
+        )
+
+        if source_message is not None:
+            # Attachments are unique by storage_path in the database. Create a
+            # separate physical copy for the edited message instead of reusing
+            # the original path, so both message versions remain independent.
+            upload_dir = os.path.join(Config.DATA_DIR, "uploads", conversation_id)
+            os.makedirs(upload_dir, exist_ok=True)
+            data_root = os.path.realpath(Config.DATA_DIR)
+            for attachment in source_message.get("attachments", []):
+                source_path = os.path.realpath(
+                    os.path.join(data_root, attachment["storage_path"])
+                )
+                if (
+                    os.path.commonpath([data_root, source_path]) != data_root
+                    or not os.path.isfile(source_path)
+                ):
+                    raise ConversationError(
+                        f"Původní příloha {attachment['original_name']} již není dostupná."
+                    )
+
+                safe_name = secure_filename(attachment["original_name"]) or "soubor"
+                stored_name = uuid.uuid4().hex + "_" + safe_name
+                destination_path = os.path.join(upload_dir, stored_name)
+                relative_path = os.path.relpath(
+                    destination_path, Config.DATA_DIR
+                ).replace("\\", "/")
+                try:
+                    shutil.copyfile(source_path, destination_path)
+                    conversation_manager.add_attachment(
+                        user_message["id"], attachment["original_name"],
+                        relative_path, attachment.get("mime_type"),
+                        attachment["size_bytes"], attachment["sha256"]
+                    )
+                except Exception:
+                    if os.path.exists(destination_path):
+                        os.remove(destination_path)
+                    raise
+
+        if upload_items:
+            upload_dir = os.path.join(Config.DATA_DIR, "uploads", conversation_id)
+            os.makedirs(upload_dir, exist_ok=True)
+            for upload in upload_items:
+                safe_name = secure_filename(upload['original_name']) or ("soubor" + upload['extension'])
+                stored_name = uuid.uuid4().hex + "_" + safe_name
+                absolute_path = os.path.join(upload_dir, stored_name)
+                relative_path = os.path.relpath(
+                    absolute_path, Config.DATA_DIR
+                ).replace("\\", "/")
+                try:
+                    with open(absolute_path, "wb") as stored_file:
+                        stored_file.write(upload['bytes'])
+                    conversation_manager.add_attachment(
+                        user_message["id"], upload['original_name'], relative_path,
+                        upload['mime_type'], len(upload['bytes']),
+                        hashlib.sha256(upload['bytes']).hexdigest(),
+                    )
+                except Exception:
+                    if os.path.exists(absolute_path):
+                        os.remove(absolute_path)
+                    raise
+    except ConversationError as e:
+        return jsonify({'odpoved': str(e)}), 400
+    except Exception as e:
+        print(f"[CHYBA] Uložení uživatelské zprávy do historie selhalo: {type(e).__name__}: {e}")
+        return jsonify({'odpoved': 'Zprávu se nepodařilo bezpečně uložit do historie. Model nebyl spuštěn.'}), 500
+
     memory_manager.uloz(f"Otazka: {dotaz}", zdroj="dotaz")
-    odpoved = Providers.generuj(prompt, model_id)
+    zacatek_generovani = datetime.now()
+    try:
+        odpoved, interrupted = _run_provider_request(prompt, model_id, request_id)
+        if not isinstance(odpoved, str):
+            odpoved = str(odpoved)
+        failed = odpoved.lstrip().startswith("❌")
+        status = "interrupted" if interrupted else ("failed" if failed else "completed")
+        error_code = "user_cancelled" if interrupted else ("provider_error" if failed else None)
+    except Exception as e:
+        print(f"[CHYBA] Generování odpovědi selhalo: {type(e).__name__}: {e}")
+        odpoved = f"❌ Chyba při generování odpovědi ({type(e).__name__}). Uživatelský dotaz byl uložen."
+        status = "failed"
+        error_code = type(e).__name__[:200]
+
+    duration_ms = max(0, int((datetime.now() - zacatek_generovani).total_seconds() * 1000))
+    try:
+        assistant_message = conversation_manager.add_message(
+            conversation_id, "assistant", odpoved,
+            parent_message_id=user_message["id"], provider=provider,
+            model=model_id, status=status, error_code=error_code,
+            duration_ms=duration_ms
+        )
+    except Exception as e:
+        print(f"[CHYBA] Uložení odpovědi do historie selhalo: {type(e).__name__}: {e}")
+        return jsonify({
+            'odpoved': odpoved,
+            'conversation_id': conversation_id,
+            'user_message_id': user_message["id"],
+            'historie_chyba': 'Odpověď se nepodařilo uložit do historie.'
+        }), 500
+
     memory_manager.uloz(f"Odpoved: {odpoved}", zdroj="odpoved")
-    
-    return jsonify({'odpoved': odpoved})
+
+    return jsonify({
+        'odpoved': odpoved,
+        'conversation_id': conversation_id,
+        'user_message_id': user_message["id"],
+        'assistant_message_id': assistant_message["id"],
+        'status': status
+    })
+
+@chat_bp.route("/api/conversations", methods=["GET"])
+def list_conversations():
+    try:
+        limit = int(request.args.get("limit", 100))
+        offset = int(request.args.get("offset", 0))
+        search = request.args.get("q", "").strip()
+        items = conversation_manager.list_conversations(
+            limit=limit, offset=offset, search=search
+        )
+        return jsonify({"conversations": items, "limit": limit, "offset": offset})
+    except (ValueError, ConversationError) as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+
+
+@chat_bp.route("/api/chat/cancel", methods=["POST"])
+def cancel_chat_request():
+    data = request.get_json(silent=True) or {}
+    request_id = data.get("request_id") if isinstance(data, dict) else None
+    if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 128:
+        return jsonify({"error": "Neplatné ID požadavku."}), 400
+    with _provider_process_lock:
+        if request_id in _finished_provider_requests:
+            return jsonify({"error": "Požadavek už skončil."}), 409
+        process = _provider_processes.get(request_id)
+        if process is not None and process.pid is not None and not process.is_alive():
+            return jsonify({"error": "Požadavek už skončil."}), 409
+        _cancelled_provider_requests.add(request_id)
+        if process is not None and process.pid is not None:
+            process.terminate()
+    return jsonify({
+        "status": "cancelling",
+        "message": "Přerušení místního požadavku bylo přijato."
+    }), 202
+
+
+@chat_bp.route("/api/conversations/<conversation_id>/messages/<message_id>/retry", methods=["POST"])
+def retry_message(conversation_id, message_id):
+    """Retry a saved user message without duplicating it or losing its attachments."""
+    try:
+        user_message = conversation_manager.get_message(message_id)
+        if user_message.get("conversation_id") != conversation_id or user_message.get("role") != "user":
+            return jsonify({"error": "Opakovat lze pouze uživatelskou zprávu z této konverzace."}), 400
+        config = Config.nacti()
+        model_id = user_message.get("model")
+        if not isinstance(model_id, str) or not model_id:
+            return jsonify({"error": "U původní zprávy není uložen model."}), 400
+        try:
+            metadata = json.loads(user_message.get("usage_json") or "{}")
+        except (TypeError, ValueError):
+            metadata = {}
+        force_search = bool(metadata.get("force_search", False))
+        history = conversation_manager.get_message_chain(
+            conversation_id, user_message.get("parent_message_id"),
+            limit=MAX_HISTORY_MESSAGES
+        )
+        history_info = _build_history_context(history)
+        attachment_parts = []
+        for attachment in user_message.get("attachments", []):
+            extracted = _saved_attachment_text(attachment)
+            if extracted:
+                attachment_parts.append(
+                    f"[Původně přiložený soubor: {attachment.get('original_name', 'soubor')}]\n{extracted}"
+                )
+        soubor_info = (
+            "\nOBSAH NAHRANÉHO SOUBORU:\n" + "\n\n".join(attachment_parts) + "\n"
+            if attachment_parts else ""
+        )
+        internet_info = ""
+        if force_search:
+            vysledky = hledej_na_internetu(user_message["content"])
+            internet_info = (
+                "\nDŮLEŽITÉ: Níže jsou výsledky vyhledávání na internetu. POUŽIJ JE ve své odpovědi.\n"
+                "VÝSLEDKY Z INTERNETU:\n" + vysledky + "\n"
+            )
+        vzpominky = memory_manager.hledej(
+            user_message["content"], pocet=config.get("max_vzpominek", 5)
+        )
+        kontext = "\n".join(vzpominky) if vzpominky else "Zadne relevantni vzpominky."
+        prompt = f"""{config.get('system_prompt')}
+Aktualni datum a cas: {datetime.now().strftime("%d.%m.%Y %H:%M")}
+PAMET:
+{kontext}
+{internet_info}
+PŘEDCHOZÍ PRŮBĚH KONVERZACE:
+{history_info}
+{soubor_info}
+OTAZKA: {user_message["content"]}
+ODPOVED:"""
+        provider = user_message.get("provider") or (
+            "ollama" if model_id.startswith("ollama/")
+            else "local" if model_id.startswith("lokalni_")
+            else model_id
+        )
+        request_data = request.get_json(silent=True) or {}
+        request_id = request_data.get("request_id") if isinstance(request_data, dict) else None
+        if request_id is not None and (
+            not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 128
+        ):
+            return jsonify({"error": "Neplatné ID požadavku."}), 400
+        started = datetime.now()
+        try:
+            answer, interrupted = _run_provider_request(prompt, model_id, request_id)
+            if not isinstance(answer, str):
+                answer = str(answer)
+            failed = answer.lstrip().startswith("❌")
+            status = "interrupted" if interrupted else ("failed" if failed else "completed")
+            error_code = "user_cancelled" if interrupted else ("provider_error" if failed else None)
+        except Exception as exc:
+            print(f"[CHYBA] Opakované generování selhalo: {type(exc).__name__}: {exc}")
+            answer = f"❌ Chyba při generování odpovědi ({type(exc).__name__})."
+            status = "failed"
+            error_code = type(exc).__name__[:200]
+        assistant_message = conversation_manager.add_message(
+            conversation_id, "assistant", answer,
+            parent_message_id=user_message["id"], provider=provider,
+            model=model_id, status=status, error_code=error_code,
+            duration_ms=max(0, int((datetime.now() - started).total_seconds() * 1000))
+        )
+        memory_manager.uloz(f"Odpoved: {answer}", zdroj="odpoved")
+        return jsonify({
+            "odpoved": answer, "conversation_id": conversation_id,
+            "user_message_id": user_message["id"],
+            "assistant_message_id": assistant_message["id"], "status": status
+        })
+    except ConversationError as exc:
+        return jsonify({"error": str(exc)}), 404
+
+@chat_bp.route("/api/conversations/<conversation_id>", methods=["GET"])
+def get_conversation(conversation_id):
+    try:
+        conversation = conversation_manager.get_conversation(conversation_id)
+        for message in conversation.get("messages", []):
+            for attachment in message.get("attachments", []):
+                attachment.pop("storage_path", None)
+                attachment.pop("sha256", None)
+        return jsonify(conversation)
+    except ConversationError as exc:
+        return jsonify({"error": str(exc)}), 404
+
+
+@chat_bp.route("/api/conversations/<conversation_id>", methods=["DELETE"])
+def delete_conversation(conversation_id):
+    try:
+        storage_paths = conversation_manager.delete_conversation(conversation_id)
+        root = os.path.realpath(Config.DATA_DIR)
+        for relative_path in storage_paths:
+            path = os.path.realpath(os.path.join(root, relative_path))
+            try:
+                if os.path.commonpath([root, path]) == root and path != root and os.path.isfile(path):
+                    os.remove(path)
+            except (OSError, ValueError) as exc:
+                print(
+                    f"[VAROVANI] Přílohu smazané konverzace nelze odstranit: "
+                    f"{type(exc).__name__}: {exc}"
+                )
+
+        # Remove the now-empty per-conversation upload directory, but never
+        # recursively delete a directory or anything outside the managed root.
+        upload_dir = os.path.realpath(
+            os.path.join(root, "uploads", conversation_id)
+        )
+        try:
+            if (
+                os.path.commonpath([root, upload_dir]) == root
+                and os.path.basename(upload_dir) == conversation_id
+                and os.path.isdir(upload_dir)
+            ):
+                os.rmdir(upload_dir)
+        except (OSError, ValueError):
+            pass
+
+        return jsonify({"status": "ok", "id": conversation_id})
+    except ConversationError as exc:
+        return jsonify({"error": str(exc)}), 404
+
+
+@chat_bp.route("/api/conversations/<conversation_id>", methods=["PATCH"])
+def rename_conversation(conversation_id):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or "title" not in data:
+        return jsonify({"error": "Očekáván nový název konverzace."}), 400
+    try:
+        conversation = conversation_manager.rename_conversation(
+            conversation_id, data["title"]
+        )
+        return jsonify(conversation)
+    except ConversationError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@chat_bp.route("/api/conversations/<conversation_id>/pin", methods=["POST"])
+def set_conversation_pin(conversation_id):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("pinned"), bool):
+        return jsonify({"error": "Očekávána boolean hodnota pinned."}), 400
+    try:
+        return jsonify(conversation_manager.set_pinned(
+            conversation_id, data["pinned"]
+        ))
+    except ConversationError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@chat_bp.route("/api/conversations/pinned-order", methods=["POST"])
+def reorder_pinned_conversations():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Očekávána JSON data."}), 400
+    try:
+        order = conversation_manager.reorder_pinned(data.get("conversation_ids"))
+        return jsonify({"status": "ok", "conversation_ids": order})
+    except ConversationError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@chat_bp.route("/api/attachments/<attachment_id>", methods=["GET"])
+def download_attachment(attachment_id):
+    try:
+        attachment = conversation_manager.get_attachment(attachment_id)
+        root = os.path.realpath(Config.DATA_DIR)
+        path = os.path.realpath(os.path.join(root, attachment["storage_path"]))
+        if os.path.commonpath([root, path]) != root or not os.path.isfile(path):
+            return jsonify({"error": "Soubor přílohy nebyl nalezen."}), 404
+        return send_file(
+            path, as_attachment=True,
+            download_name=attachment["original_name"],
+            mimetype=attachment.get("mime_type") or "application/octet-stream",
+        )
+    except ConversationError as exc:
+        return jsonify({"error": str(exc)}), 404

@@ -1,244 +1,128 @@
-# MojeAI - Portable AI asistent s pamětí
+# MojeAI
 
-Přenosný AI asistent, který běží z jedné složky (ideálně na flashdisku).
-Podporuje lokální GGUF modely, Ollamu a cloudová API (Gemini, DeepSeek,
-OpenAI, Claude). Má dlouhodobou paměť, volitelný internet, práci s projekty
-a bezpečnou editaci souborů (s vynucenou zálohou).
+MojeAI je lokální webová aplikace pro chat s cloudovými i lokálními jazykovými modely. Poskytuje vlastní uživatelské rozhraní a základní dlouhodobou paměť. Ollamu nenahrazuje – umí se k ní připojit jako ke službě.
 
-## Stav
+Projekt je ve vývoji. Níže je popsáno, co současná verze skutečně nabízí a jak ji spustit.
 
-**v0.1-original** - funkční prototyp, monolitický `app.py`.
+## Rychlé spuštění
 
-Vývojový plán (tagy v gitu):
+### Windows – doporučená portable varianta
 
-| Tag | Fáze | Co přinese |
-|---|---|---|
-| `v0.1-original` | Baseline | Tato verze |
-| `v0.2-refactor` | Refaktor | Rozdělení na `core/`, `routes/`, `static/` |
-| `v0.3-projects` | Projekty | Namespacing paměti, oddělení projektů |
-| `v0.4-tools` | AI nástroje | Function calling + záloha před zápisem |
-| `v0.5-portable` | Portable | Portable Python + venv ve složce |
-| `v0.6-ux` | UX | Streaming, markdown, historie konverzací |
-| `v0.7-light` | Lehká | sqlite-vec místo ChromaDB, nomic-embed přes llama.cpp |
+1. Stáhni nebo rozbal projekt.
+2. Spusť `spustit.bat`.
+3. Vyber možnost **1 – Portable Python**.
+4. Po dokončení instalace se spustí aplikace a otevře prohlížeč.
 
-## Rychlý start
+Portable režim používá Embedded Python 3.12.3 ve složce projektu. Pokud v ní Python chybí, instalační skript jej stáhne; jinak připraví a doplní již přítomné prostředí. Nainstaluje základní knihovny a pokusí se přidat také CPU verzi `llama-cpp-python`. Pokud se tato doplňková instalace nepodaří, cloudové modely mohou fungovat dál, ale lokální GGUF modely a sémantická paměť nebudou dostupné.
 
-**Windows:**
+Případně lze kroky provést ručně:
+
+```bat
+setup_portable.bat
+python\python.exe run.py
 ```
 
-spustit.bat
+Pro sémantickou paměť je potřeba ještě stáhnout embedding model:
 
+```bat
+python\python.exe stahni_model.py
 ```
-Vyber 1 (CPU) nebo 2 (GPU). Skript nainstaluje závislosti a otevře prohlížeč.
 
-**Linux:**
+### Windows – systémový Python
+
+Pokud už máš Python nainstalovaný ve Windows, spusť `spustit.bat` a vyber možnost **2 – Systémový Python (CPU)**.
+
+Tato varianta vytvoří oddělené virtuální prostředí `.venv-system/` a instaluje balíčky z `requirements.txt` pouze do něj. Nezasahuje tak do balíčků jiných aplikací používajících systémový Python. Pro lokální GGUF modely a sémantickou paměť je navíc nutné samostatně nainstalovat kompatibilní `llama-cpp-python` a stáhnout embedding model.
+
+### Linux – Debian, Ubuntu a odvozené distribuce
+
+V terminálu přejdi do složky projektu a spusť:
+
 ```bash
+chmod +x spustit.sh
 ./spustit.sh
 ```
 
-**Ruční spuštění:**
+Skript vytvoří lokální virtuální prostředí `.venv`, nainstaluje do něj `requirements.txt` a spustí aplikaci. Na Debianu/Ubuntu může být nejprve potřeba doinstalovat:
+
+```bash
+sudo apt install python3-venv
+```
+
+Linuxový instalační skript zatím nepřidává `llama-cpp-python`. Bez něj fungují cloudové poskytovatele, ale ne lokální GGUF modely ani sémantická paměť.
+
+Aplikace se otevře na adrese:
 
 ```
-pip install -r requirements.txt
-python app.py
+http://localhost:5000
 ```
 
-Otevři http://localhost:5000
+Server naslouchá pouze na lokálním rozhraní.
+
+## Co aplikace umí
+
+- Chatovat přes API poskytovatelů Gemini, DeepSeek, OpenAI a Claude.
+- Používat lokální GGUF modely přes `llama-cpp-python`.
+- Připojit se k lokálně běžící Ollamě a zobrazit její dostupné modely.
+- Ukládat textové záznamy dlouhodobé paměti do souborů a SQLite.
+- Vyhledávat v paměti pomocí embeddingů; vyžaduje `llama-cpp-python` a embedding model.
+- Vyhledávat na internetu a získávat počasí.
+- Přijmout soubory PDF, TXT, MD, PY, CSV, DOCX, XLSX, PPTX, ODT, ODS a ODP jako součást chatového požadavku.
+- Zobrazit u vybrané přílohy název, typ a velikost a umožnit její odebrání před odesláním.
+- Ukládat API klíče do lokálních souborů.
+- Evidovat projekty a povolené složky přes základní API.
+
+## Co zatím aplikace neumí
+
+Následující funkce jsou plánované, nikoli dokončené:
+
+- Kompletní historii konverzací včetně procházení, vyhledávání a opětovného otevření chatů.
+- Skutečné tool/function calling, při kterém model sám vybere nástroj a aplikace jej bezpečně vykoná.
+- Číst obsah připojených projektových složek a pracovat s jejich soubory.
+- Bezpečně zapisovat a upravovat soubory s potvrzením uživatele a zálohou.
+- Oddělenou paměť a kontext pro jednotlivé projekty.
+- Uživatelské rozhraní pro správu projektů.
+- Ověřený GPU instalační a spouštěcí režim.
 
 ## API klíče
 
-1. Zkopíruj `api_klic/gemini.txt.example` na `api_klic/gemini.txt`
-2. Vlož svůj klíč (jen samotný klíč, bez komentářů)
-3. Stejně pro ostatní providery (`deepseek`, `openai`, `claude`)
+Klíče lze vložit přímo v postranním panelu aplikace. Ukládají se do souborů v adresáři `api_klic/`:
 
-Soubory `api_klic/*.txt` jsou v `.gitignore` - **nikdy se necommitnou**.
-Šablony `.txt.example` se commitují - ty obsahují jen nápovědu.
+- `gemini.txt`
+- `deepseek.txt`
+- `openai.txt`
+- `claude.txt`
 
-Před každým commitem zkontroluj:
+Do souboru patří pouze samotný klíč. Soubory `api_klic/*.txt` jsou ignorované Gitem. Podrobnosti a odkazy na poskytovatele jsou v [api_klic/README.md](api_klic/README.md).
 
-```
-python kontrola_klicu.py
-```
+Nikdy necommituj skutečné klíče. Pokud se klíč dostane do veřejného repozitáře, zneplatni jej u poskytovatele a vytvoř nový.
 
-## Struktura
+## Bezpečnost a omezení
 
-```
-mojeAI/
-├── app.py              ← Flask backend (monolit, fáze 1 ho rozdělí)
-├── requirements.txt
-├── config.example.json ← šablona konfigurace (commituje se)
-├── config.json         ← osobní konfigurace (gitignored)
-├── api_klic/           ← API klíče (skutečné .txt gitignored)
-├── modely/             ← GGUF modely (gitignored)
-├── pamet/              ← vzpomínky (gitignored)
-├── data/               ← ChromaDB (gitignored)
-├── templates/
-│   └── index.html      ← UI
-└── www/                ← portable prohlížeče (gitignored)
-```
+- Aplikace nemá přihlašování a je určena pouze pro lokální použití.
+- Nevystavuj ji do internetu ani do nedůvěryhodné sítě.
+- Kontrola lokálního Host a Origin není náhradou autentizace ani úplným bezpečnostním auditem.
+- Do Gitu nepatří API klíče, osobní konfigurace, databáze paměti ani stažené modely.
+- Evidence povolené složky zatím neznamená, že model umí její obsah číst nebo měnit.
 
-## Bezpečnost
+## Struktura projektu
 
-- API klíče **nikdy** necommituj - `kontrola_klicu.py` tě upozorní
-- `config.json` obsahuje osobní cesty - je gitignored
-- GGUF modely jsou velké (GB) - gitignored
-- Před přidáním AI editace souborů bude vynucená záloha + potvrzovací dialog
+- `app.py`, `config.py` – spuštění aplikace a konfigurace.
+- `core/` – poskytovatelé modelů, paměť a projekty.
+- `routes/` – API endpointy.
+- `static/`, `templates/` – webové rozhraní.
+- `requirements.txt` – základní Python závislosti.
+- `setup_portable.bat`, `run.py` – portable režim Windows.
+- `spustit.bat`, `spustit_cpu.bat` – nabídka spuštění a systémový Python ve Windows.
+- `spustit.sh` – Linuxový launcher s virtuálním prostředím.
+- `stahni_model.py` – stažení embedding modelu.
+
+Portable prohlížeče lze umístit do podsložek `www/`; po ověření startu serveru je nabídne společný výběr pro obě Windows varianty. Lze také zvolit systémový prohlížeč nebo otevřít adresu ručně. Viz [www/README.md](www/README.md).
+
+## Stav a další vývoj
+
+Aktuální stav implementace a plán práce jsou v [STATUS.md](STATUS.md) a [CHECKLIST.md](CHECKLIST.md). Technická inventura repozitáře je v [docs/REPOSITORY_AUDIT.md](docs/REPOSITORY_AUDIT.md).
 
 ## Licence
 
-GPLv3 - viz LICENSE.
-
-</BDS:create_file>
-
-<BDS:create_file fileName="GIT_SETUP.md">
-
-```markdown
-# Git Setup - MojeAI
-
-Postup pro první commit původní verze jako `v0.1-original`.
-
-## 1. Kontrola před commitem
-
-```bash
-python kontrola_klicu.py
-
-Pokud hlásí problém (skutečný klíč v `api_klic/*.txt`), oprav to **před** commitem.
-
-## 2. Inicializace repozitáře
-
-```
-cd mojeAI
-git init
-git branch -M main
-```
-
-## 3. Přidání souborů (v tomto pořadí)
-
-Nejdřív `.gitignore`, aby se binárky nepřidaly omylem:
-
-```
-git add .gitignore
-git add README.md LICENSE GIT_SETUP.md
-git add config.example.json
-git add www/README.md
-git add api_klic/
-git add kontrola_klicu.py
-```
-
-Zkontroluj, že staged není nic velkého a nic tajného:
-
-```
-git status
-```
-
-Očekávaný výstup: jen textové soubory, žádné `.gguf`, žádné `.txt` s klíčem.
-
-## 4. Commit baseline
-
-```
-git commit -m "v0.1-original: initial portable AI assistant"
-git tag v0.1-original
-```
-
-## 5. Vytvoření GitHub repozitáře
-
-1. Jdi na https://github.com/new
-2. Název: `mojeAI` (nebo jiný)
-3. **Nezakládej** README, .gitignore ani LICENSE (už je máš v commitu)
-4. Vytvoř repo (může být private)
-
-## 6. Připojení remote a push
-
-```
-git remote add origin https://github.com/<tvuj-username>/mojeAI.git
-git push -u origin main
-git push origin v0.1-original
-```
-
-## 7. Co teď máš
-
-- `v0.1-original` tag = zmrazený referenční bod (původní fungující verze)
-- `main` branch = můžeš dál vyvíjet
-- `api_klic/*.txt` jsou lokální a **nikdy se nepushnou**
-- Velké binárky (modely, prohlížeče) nejsou v gitu
-
-## 8. Pokud jsi omylem commitnul klíč
-
-```
-# Zjisti, ve kterém commitu:
-git log --all --full-history -- api_klic/*.txt
-
-# Pokud je to jen v posledním commitu (a ještě nepushnuto):
-git rm --cached api_klic/gemini.txt
-git commit --amend
-
-# Pokud je hlouběji v historii nebo už pushnuto:
-#  1. Okamžitě si nech vyměnit klíč u poskytovatele
-#  2. Použij nástroj git-filter-repo (nebo BFG Repo-Cleaner)
-```
-
-**Klíč, který byl kdy v gitu, považuj za kompromitovaný** - i po smazání z historie mohl někdo mít kopii.
-
-## 9. Jak fungují API klíče
-
-- `api_klic/gemini.txt.example` - šablona v gitu (obsahuje jen nápovědu)
-- `api_klic/gemini.txt` - tvůj skutečný klíč, **gitignored**
-
-Když klonuješ repo na jiný stroj, musíš udělat:
-
-```
-cp api_klic/gemini.txt.example api_klic/gemini.txt
-# a vložit klíč
-```
-
-## 10. Bezpečnostní tip pro pokročilé
-
-Pokud chceš mít `api_klic/gemini.txt` **trackovaný** (např. chceš ho commitovat prázdný),
-ale nechceš, aby se tvůj skutečný klíč omylem commitnul, použij `skip-worktree`:
-
-```
-# Po prvním commitu (ještě než vložíš klíč):
-git update-index --skip-worktree api_klic/gemini.txt
-
-# Teď můžeš klíč vložit a git ho uvidí jako "beze změny"
-# (změny ignoruje, ale při checkoutu ti ho nepřepíše)
-
-# Zrušení:
-git update-index --no-skip-worktree api_klic/gemini.txt
-```
-
-**Pozor:** Toto je pokročilý trik. Pro běžné použití stačí standardní
-pattern `.txt.example` + gitignored `.txt`.
-
-## 11. Co dělat při dalších fázích
-
-Až budeš refaktorovat na moduly:
-
-```
-git checkout -b refactor
-# pracuj na nové verzi
-git commit -m "refactor: split app.py into core/ and routes/"
-git checkout main
-git merge refactor
-git tag v0.2-refactor
-git push origin main --tags
-```
-
-Stejný pattern pro každou další fázi.
-
-</BDS:create_file>
-
-<BDS:create_file fileName="config.example.json">
-
-```json
-{
-  "system_prompt": "Jsi užitečný asistent. Odpovídej česky, stručně a výstižně. Používej přirozenou češtinu bez zbytečných formalit.",
-  "vychozi_model": "gemini",
-  "pristupne_slozky": [],
-  "internet": false,
-  "max_vzpominek": 5,
-  "pocet_souboru_ze_slozky": 10,
-  "pouzit_gpu": false,
-  "gpu_vrstev": 25
-}
-
+GPL-3.0 – viz [LICENSE](LICENSE).
