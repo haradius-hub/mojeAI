@@ -156,4 +156,4 @@ Windows portable aplikaci a připojování složek prakticky ověřil uživatel.
 - Přidána společná lokální tvorba souborů z poslední odpovědi: HTML, Markdown, TXT, JSON, Python, JavaScript, CSS, CSV, DOCX, ODT/ODS/ODP, PDF, RTF, XLSX a PPTX. Pro Word se vytváří DOCX, nikoli zastaralý binární DOC.
 - Rozhraní umožňuje zvolit formát, vytvořit a stáhnout soubor; odkaz na výstup zůstává viditelný v aktuálním chatu.
 - Generování souborů je na straně aplikace a není závislé na konkrétním provideru. Obsah kancelářských dokumentů se převádí do základního strukturovaného dokumentu; nejde zatím o plnohodnotný editor ani o zachování původního vzhledu Markdownu.
-- Přidány testy kontextového rozpočtu a tvorby/stahování artefaktů. Jejich spuštění a praktické otevření DOCX/ODF/PDF/XLSX/PPTX v kancelářských aplikacích čeká na uživatelský test.
+- Přidány testy kontextového rozpočtu a tvorby/stahování artefaktů. Portable setup nově kontroluje také ReportLab a opravný postup již znovu nepřipíná pevnou verzi Requests. Jejich spuštění a praktické otevření DOCX/ODF/PDF/XLSX/PPTX v kancelářských aplikacích čeká na uživatelský test.
