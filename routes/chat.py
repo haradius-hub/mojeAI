@@ -456,8 +456,8 @@ def chat():
         except ConversationError as exc:
             return jsonify({'odpoved': str(exc)}), 400
 
-    # Rozpočet se počítá odděleně od úplné historie v DB. Přibližně 4 znaky/token;
-    # skutečný tokenizer se může lišit, proto ponecháváme rezervu.
+    # Rozpočet se počítá odděleně od úplné historie v DB. Konzervativní odhad 3 znaky/token;
+    # skutečný tokenizer se liší podle jazyka i modelu, proto zůstává rezerva.
     try:
         if model_id.startswith(("ollama/", "lokalni_")):
             context_tokens = max(512, int(config.get("n_ctx", 2048)))
@@ -469,7 +469,7 @@ def chat():
             response_reserve = min(response_reserve, max(256, context_tokens // 4))
         else:
             response_reserve = min(response_reserve, max(256, context_tokens // 2))
-        input_budget_chars = max(1024, (context_tokens - response_reserve) * 4)
+        input_budget_chars = max(1024, (context_tokens - response_reserve) * 3)
     except (TypeError, ValueError):
         input_budget_chars = 100000
 
