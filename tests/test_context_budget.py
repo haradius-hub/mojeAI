@@ -1,0 +1,46 @@
+"""Unit tests for bounded model context assembly."""
+import sys
+import types
+import unittest
+from unittest.mock import Mock
+
+memory_stub = types.ModuleType("core.memory")
+memory_stub.memory_manager = Mock()
+sys.modules.setdefault("core.memory", memory_stub)
+
+ddgs_stub = types.ModuleType("ddgs")
+class _UnusedDDGS:
+    def __enter__(self):
+        return self
+    def __exit__(self, *_args):
+        return False
+ddgs_stub.DDGS = _UnusedDDGS
+sys.modules.setdefault("ddgs", ddgs_stub)
+
+from routes.chat import _build_history_context
+
+
+class ContextAssemblyTests(unittest.TestCase):
+    def test_context_is_bounded_and_keeps_recent_messages_in_chronological_order(self):
+        messages = [
+            {"role": "user", "content": "STARŠÍ DOTAZ"},
+            {"role": "assistant", "content": "STARŠÍ ODPOVĚĎ"},
+            {"role": "user", "content": "NOVĚJŠÍ DOTAZ"},
+            {"role": "assistant", "content": "NOVĚJŠÍ ODPOVĚĎ"},
+        ]
+        result = _build_history_context(messages, max_chars=1000, max_messages=2)
+        self.assertIn("posledních 2 zpráv z 4", result)
+        self.assertNotIn("STARŠÍ DOTAZ", result)
+        self.assertLess(result.index("NOVĚJŠÍ DOTAZ"), result.index("NOVĚJŠÍ ODPOVĚĎ"))
+
+    def test_context_respects_character_budget(self):
+        messages = [
+            {"role": "user", "content": "A" * 100},
+            {"role": "assistant", "content": "B" * 100},
+        ]
+        result = _build_history_context(messages, max_chars=40, max_messages=10)
+        self.assertLessEqual(len(result), 40)
+
+
+if __name__ == "__main__":
+    unittest.main()
