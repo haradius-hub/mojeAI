@@ -2,6 +2,8 @@
 
 Checklist rozlišuje existující implementaci od plánovaných funkcí. Zaškrtnutí znamená, že odpovídající kód je přítomen; samo o sobě nepotvrzuje úspěšný runtime test.
 
+Dlouhodobý rozsah projektu, pořadí etap a nové kritérium verze 1.0 jsou v [docs/ROADMAP.md](docs/ROADMAP.md). Verze 1.0 je podmíněna funkčním programátorským pracovním postupem včetně záloh, schválení změn a obnovy.
+
 ## Aktuální základ
 
 - [x] Modulární Flask aplikace a webové chatovací rozhraní.
@@ -229,7 +231,7 @@ Podrobný návrh: [docs/DATOVY_MODEL.md](docs/DATOVY_MODEL.md). Návrh zatím ne
 - [x] Přidat izolovanou runtime kontrolu již instalované `llama-cpp-python` bez její reinstalace.
 - [x] Rozlišit runtime ověření od potvrzeného sestavení ze zdrojového kódu; runtime kontrola není statický audit DLL.
 - [x] Při opravě chybějících portable závislostí zachovat existující balíčky.
-- [ ] Uživatelsky ověřit skript `tools/verify_existing_llama_backend.bat` na Windows portable instalaci.
+- [x] Uživatelsky ověřit skript `tools/verify_existing_llama_backend.bat` na Windows portable instalaci (13. 12. 2026; izolovaná runtime kontrola llama-cpp-python 0.3.36 prošla na Ryzen 7 5800X; AVX-512 nebylo hlášeno).
 - [ ] Ověřit, že Nomic embedding funguje po přijetí runtime manifestu.
 - [ ] Otestovat odmítnutí backendu s AVX-512 a backendu s nepodporovanými instrukcemi.
 - [ ] Ověřit novou čistou instalaci na Windows a dostupnost MSVC pro zdrojové sestavení.
