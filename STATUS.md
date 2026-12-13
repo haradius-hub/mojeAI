@@ -143,3 +143,17 @@ Windows portable aplikaci a připojování složek prakticky ověřil uživatel.
 **Automatické testy:** rozšířeny testy migrací, ConversationManageru a chat API o připínání, pořadí, vyhledávání, omezenou historii, kontext předchozích zpráv a trvalé přílohy. Testy nebyly v tomto vývojovém prostředí spuštěny; vyžadují lokální spuštění uživatelem.
 
 **Omezení:** plnohodnotné větvení, stránkování vykreslení velmi dlouhých chatů, více souborů na jednu zprávu, obrázky a bezpečný HTML preview nejsou součástí této etapy.
+
+
+## Kontextové limity a tvorba výstupních souborů – implementováno, čeká na runtime test
+
+**Pracovní větev `cleanup/repository-audit`; kód a automatické testy jsou připravené, ale v tomto prostředí nebyl spuštěn runtime test aplikace.**
+
+- Limity dotazu, počtu zpráv v kontextu, délky historie, rozsahu příloh, cílového cloudového kontextu a rezervy pro odpověď jsou nyní samostatně nastavitelné v Nastavení.
+- Výchozí hodnoty: dotaz 40 000 znaků, historie 60 000 znaků / 30 zpráv, přílohy v kontextu 30 000 znaků, cloudový kontext 32 768 tokenů a rezerva odpovědi 4 096 tokenů.
+- U lokálních modelů se rozpočet odvozuje od nastavení `n_ctx`; cloudový rozpočet je orientační uživatelské nastavení, nikoli automaticky zjištěná kapacita konkrétního API modelu.
+- Kontext se sestavuje s prioritou aktuálního dotazu a příloh; starší historie a původní přílohy zůstávají v databázi/úložišti. Při vynechání části historie nebo příloh se přidá upozornění.
+- Přidána společná lokální tvorba souborů z poslední odpovědi: HTML, Markdown, TXT, JSON, Python, JavaScript, CSS, CSV, DOCX, ODT/ODS/ODP, PDF, RTF, XLSX a PPTX. Pro Word se vytváří DOCX, nikoli zastaralý binární DOC.
+- Rozhraní umožňuje zvolit formát, vytvořit a stáhnout soubor; odkaz na výstup zůstává viditelný v aktuálním chatu.
+- Generování souborů je na straně aplikace a není závislé na konkrétním provideru. Obsah kancelářských dokumentů se převádí do základního strukturovaného dokumentu; nejde zatím o plnohodnotný editor ani o zachování původního vzhledu Markdownu.
+- Přidány testy kontextového rozpočtu a tvorby/stahování artefaktů. Jejich spuštění a praktické otevření DOCX/ODF/PDF/XLSX/PPTX v kancelářských aplikacích čeká na uživatelský test.
