@@ -158,7 +158,7 @@ def _build_history_context(messages, max_chars=MAX_HISTORY_CHARS, max_messages=M
         role = message.get("role")
         if role not in labels:
             continue
-        prefix = labels[role] + ":\\n"
+        prefix = labels[role] + ":\n"
         available = max(0, remaining - len(prefix))
         if available <= 0:
             history_truncated = True
@@ -169,10 +169,10 @@ def _build_history_context(messages, max_chars=MAX_HISTORY_CHARS, max_messages=M
             extracted = _saved_attachment_text(attachment)
             if extracted:
                 attachment_parts.append(
-                    f"[Dříve přiložený soubor: {attachment.get('original_name', 'soubor')}]\\n{extracted}"
+                    f"[Dříve přiložený soubor: {attachment.get('original_name', 'soubor')}]\n{extracted}"
                 )
         if attachment_parts:
-            content += "\\n\\n" + "\\n\\n".join(attachment_parts)
+            content += "\n\n" + "\n\n".join(attachment_parts)
         if len(content) > available:
             content = content[-available:] if available else ""
             history_truncated = True
@@ -187,11 +187,11 @@ def _build_history_context(messages, max_chars=MAX_HISTORY_CHARS, max_messages=M
     selected.reverse()
     if not selected:
         return omission_note or "Žádné předchozí zprávy."
-    result = "\\n\\n".join(
-        f"{labels[role]}:\\n{content}" for role, content in selected
+    result = "\n\n".join(
+        f"{labels[role]}:\n{content}" for role, content in selected
     )
     notes = [note for note in (omission_note, truncation_note if history_truncated else "") if note]
-    return ("\\n\\n".join(notes) + "\\n\\n" + result) if notes else result
+    return ("\n\n".join(notes) + "\n\n" + result) if notes else result
 
 def hledej_na_internetu(dotaz):
     dotaz_lower = dotaz.lower()
