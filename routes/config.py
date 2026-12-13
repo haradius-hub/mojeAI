@@ -51,7 +51,7 @@ def set_config():
         'n_ctx': (512, 32768), 'n_threads': (1, 64),
         'max_query_chars': (1000, 200000),
         'max_history_chars': (2000, 500000),
-        'max_history_messages': (2, 200),
+        'max_history_messages': (2, 50),
         'max_attachment_context_chars': (1000, 500000),
         'cloud_context_tokens': (4096, 1000000),
         'response_reserve_tokens': (512, 100000),
