@@ -98,7 +98,6 @@ def _write_odt(path, content):
 def _write_pdf(path, content):
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
-    import platform
     import reportlab
     font_candidates = [
         os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "arial.ttf"),
