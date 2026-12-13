@@ -20,7 +20,7 @@ if errorlevel 1 (
     goto :download_python
 )
 echo [INFO] Kontroluji nainstalovane zavislosti...
-"%PYTHON%" -c "import flask, flask_cors, requests, google.genai, openai, huggingface_hub, cpuinfo, ddgs, pypdf, docx, openpyxl, pptx, odf.opendocument" >nul 2>&1
+"%PYTHON%" -c "import flask, flask_cors, requests, google.genai, openai, huggingface_hub, cpuinfo, ddgs, pypdf, docx, openpyxl, pptx, odf.opendocument, reportlab" >nul 2>&1
 if errorlevel 1 (
     echo [INFO] Nektere zavislosti chybi. Doplnim je bez mazani stavajicich balicku.
     goto :repair_dependencies
@@ -107,7 +107,7 @@ echo [INFO] Kontroluji funkcnost HTTP zavislosti (requests/charset-normalizer)..
 if errorlevel 1 (
     echo [VAROVANI] Balicek requests nebo charset-normalizer je poskozeny.
     echo [INFO] Ciste preinstaluji pouze tyto dve HTTP zavislosti...
-    "%PYTHON%" -m pip install --force-reinstall --no-cache-dir "charset-normalizer>=3.3,<4" "requests==2.31.0"
+    "%PYTHON%" -m pip install --force-reinstall --no-cache-dir "charset-normalizer>=3.3" "requests>=2.31.0"
     if errorlevel 1 goto :dependency_repair_error
 )
 "%PYTHON%" -c "import requests; import charset_normalizer; print('requests', requests.__version__, '| charset-normalizer', charset_normalizer.__version__)" 
