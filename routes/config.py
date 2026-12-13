@@ -20,7 +20,6 @@ def get_backend_info():
 @config_bp.route('/api/config', methods=['GET'])
 def get_config():
     modely = Providers.dostupne_modely()
-    # Interní cesty k souborům modelů nikdy neposíláme do prohlížeče.
     for model in modely:
         model.pop('info', None)
     return jsonify({
@@ -43,10 +42,19 @@ def set_config():
         'internet': bool, 'smart_search': bool, 'pouzit_gpu': bool,
         'max_vzpominek': int, 'gpu_vrstev': int, 'n_ctx': int,
         'n_threads': int, 'vychozi_model': str, 'embedding_model': str,
+        'max_query_chars': int, 'max_history_chars': int,
+        'max_history_messages': int, 'max_attachment_context_chars': int,
+        'cloud_context_tokens': int, 'response_reserve_tokens': int,
     }
     limity = {
         'max_vzpominek': (0, 30), 'gpu_vrstev': (0, 200),
         'n_ctx': (512, 32768), 'n_threads': (1, 64),
+        'max_query_chars': (1000, 200000),
+        'max_history_chars': (2000, 500000),
+        'max_history_messages': (2, 200),
+        'max_attachment_context_chars': (1000, 500000),
+        'cloud_context_tokens': (4096, 1000000),
+        'response_reserve_tokens': (512, 100000),
     }
     for key, value in data.items():
         if key not in povolene:
@@ -57,7 +65,7 @@ def set_config():
                 return jsonify({'status': 'error', 'zprava': f'Neplatná hodnota: {key}'}), 400
             low, high = limity[key]
             if not low <= value <= high:
-                return jsonify({'status': 'error', 'zprava': f'Hodnota {key} je mimo povolený rozsah.'}), 400
+                return jsonify({'status': 'error', 'zprava': f'Hodnota {key} je mimo povolený rozsah ({low}–{high}).'}), 400
         elif not isinstance(value, expected):
             return jsonify({'status': 'error', 'zprava': f'Neplatná hodnota: {key}'}), 400
         if key == 'embedding_model':
@@ -74,12 +82,11 @@ def set_config():
 def uloz_klic():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
-        return jsonify({'status': 'error', 'zprava': 'Očekávána JSON data.'}), 400
+        return jsonify({'status': 'error', 'zprava': 'Chybí JSON data.'}), 400
     provider = data.get('provider')
     klic = data.get('key')
     if not provider or not klic:
         return jsonify({'status': 'error', 'zprava': 'Chybí provider nebo klíč'})
-    
     try:
         Providers.uloz_klic(provider, klic)
     except ValueError as e:
@@ -104,55 +111,38 @@ def get_gpu_info():
     """Zjistí dostupnost GPU na Windows i Linuxu."""
     system = platform.system()
     gpu_nazvy = []
-    
     try:
         if system == 'Windows':
-            # Zkusíme WMIC (starší Windows)
             try:
                 result = subprocess.run(
                     ['wmic', 'path', 'win32_VideoController', 'get', 'name'],
                     capture_output=True, text=True, timeout=5
                 )
-                gpu_nazvy = [l.strip() for l in result.stdout.split('\n') 
+                gpu_nazvy = [l.strip() for l in result.stdout.split('\n')
                             if l.strip() and l.strip() != 'Name']
             except FileNotFoundError:
-                # Fallback: PowerShell (Windows 11)
                 result = subprocess.run(
                     ['powershell', '-Command',
                      'Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name'],
                     capture_output=True, text=True, timeout=10
                 )
                 gpu_nazvy = [l.strip() for l in result.stdout.split('\n') if l.strip()]
-        
         elif system == 'Linux':
             try:
                 result = subprocess.run(['lspci'], capture_output=True, text=True, timeout=5)
                 for line in result.stdout.split('\n'):
                     if any(x in line for x in ['VGA', '3D controller', 'Display']):
                         if ':' in line:
-                            nazev = line.split(':', 2)[-1].strip()
-                            gpu_nazvy.append(nazev)
+                            gpu_nazvy.append(line.split(':', 2)[-1].strip())
             except FileNotFoundError:
                 pass
-        
         if gpu_nazvy:
             nazev = " / ".join(gpu_nazvy)
             ma_cuda = 'nvidia' in nazev.lower() or 'geforce' in nazev.lower()
-            
-            # DOPORUCENI
-            if ma_cuda:
-                doporuceni = "NVIDIA GPU detekovana. Pro GPU akceleraci muzes pouzit Ollamu nebo zkompilovat llama-cpp s CUDA."
-            else:
-                doporuceni = "Pro GPU akceleraci na AMD/Intel nainstaluj Ollamu (ollama.com). Tvuj projekt ji automaticky vyuzije."
-            
-            return jsonify({
-                'dostupna': True,
-                'vram_gb': 0,
-                'nazev': nazev,
-                'cuda': ma_cuda,
-                'doporuceni': doporuceni
-            })
+            doporuceni = ("NVIDIA GPU detekovana. Pro GPU akceleraci muzes pouzit Ollamu nebo zkompilovat llama-cpp s CUDA."
+                          if ma_cuda else "Pro GPU akceleraci na AMD/Intel nainstaluj Ollamu (ollama.com). Tvuj projekt ji automaticky vyuzije.")
+            return jsonify({'dostupna': True, 'vram_gb': 0, 'nazev': nazev,
+                            'cuda': ma_cuda, 'doporuceni': doporuceni})
     except Exception as e:
         print(f"Chyba detekce GPU: {e}")
-    
     return jsonify({'dostupna': False, 'vram_gb': 0, 'nazev': 'Žádná GPU', 'cuda': False})
