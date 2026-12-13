@@ -87,7 +87,9 @@ def _write_pdf(path, content):
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
     import platform
+    import reportlab
     font_candidates = [
+        os.path.join(os.path.dirname(reportlab.__file__), "fonts", "Vera.ttf"),
         os.path.join(os.environ.get("WINDIR", "C:\\\\Windows"), "Fonts", "arial.ttf"),
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
@@ -141,11 +143,11 @@ def _write_rtf(path, content):
                 out.append(char)
             else:
                 signed = code if code < 32768 else code - 65536
-                out.append(r"\\u" + str(signed) + "?")
+                out.append(r"\u" + str(signed) + "?")
         return "".join(out)
     with open(path, "w", encoding="ascii", newline="") as file:
-        file.write(r"{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Arial;}}\\f0\\fs22 " +
-                   "\\par\n".join(esc(line) for line in _plain_lines(content)) + "}")
+        file.write(r"{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}}\f0\fs22 " +
+                   r"\par" + "\n".join(esc(line) for line in _plain_lines(content)) + "}")
 
 def _write_xlsx(path, content):
     from openpyxl import Workbook
