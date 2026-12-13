@@ -35,8 +35,21 @@ FORMATS = {
     "pptx": (".pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
 }
 
-def _unwrap_code_fence(content):
-    match = re.fullmatch(r"\s*```[a-zA-Z0-9_+-]*\s*\n([\s\S]*?)\n```\s*", content)
+def _unwrap_code_fence(content, fmt=None):
+    aliases = {
+        "html": {"html", "htm"}, "py": {"python", "py"},
+        "js": {"javascript", "js"}, "css": {"css"},
+        "json": {"json"}, "csv": {"csv"},
+    }
+    if fmt in aliases:
+        pattern = re.compile(r"\`\`\`([a-zA-Z0-9_+-]*)\\s*\\n([\\s\\S]*?)\\n\`\`\`", re.I)
+        blocks = pattern.findall(content)
+        for language, code in blocks:
+            if language.lower() in aliases[fmt]:
+                return code
+        if blocks and not content.strip().startswith("\`\`\`"):
+            return blocks[0][1]
+    match = re.fullmatch(r"\\s*\`\`\`[a-zA-Z0-9_+-]*\\s*\\n([\\s\\S]*?)\\n\`\`\`\\s*", content)
     return match.group(1) if match else content
 
 def _plain_lines(content):
@@ -252,7 +265,7 @@ def create_artifact():
     if not isinstance(fmt, str) or fmt.lower() not in FORMATS:
         return jsonify({"status": "error", "message": "Nepodporovaný výstupní formát."}), 400
     fmt = fmt.lower()
-    content = _unwrap_code_fence(content) if fmt in {"html", "py", "js", "css", "json", "csv"} else content
+    content = _unwrap_code_fence(content, fmt)
     extension, mime_type = FORMATS[fmt]
     requested_name = data.get("filename", "mojeai-vystup")
     if not isinstance(requested_name, str):
