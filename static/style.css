@@ -374,3 +374,64 @@ body { font-family: 'Segoe UI', sans-serif; background: #0d1117; color: #e6edf3;
 .chat.file-drag-active .chat-input {
     border-top-color: #58a6ff;
 }
+
+
+/* Nastavení kontextu a tvorba souborů */
+.context-setting {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 6px 0;
+    color: #8b949e;
+    font-size: 11px;
+}
+.sidebar .context-setting input {
+    width: 112px;
+    flex: 0 0 112px;
+}
+.context-help {
+    margin-top: 6px;
+    color: #8b949e;
+    font-size: 10px;
+    line-height: 1.45;
+}
+.artifact-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 20px;
+    background: #161b22;
+    border-top: 1px solid #21262d;
+    color: #8b949e;
+    font-size: 11px;
+}
+.artifact-toolbar select {
+    min-width: 120px;
+    padding: 6px 8px;
+    background: #0d1117;
+    border: 1px solid #30363d;
+    color: #e6edf3;
+    border-radius: 6px;
+}
+.artifact-toolbar button {
+    padding: 6px 10px;
+    background: #238636;
+    border: 0;
+    color: white;
+    border-radius: 6px;
+    cursor: pointer;
+}
+.artifact-toolbar button:disabled {
+    opacity: .6;
+    cursor: wait;
+}
+@media (max-width: 760px) {
+    .artifact-toolbar {
+        flex-wrap: wrap;
+        padding: 7px 10px;
+    }
+    .artifact-toolbar span {
+        width: 100%;
+    }
+}
