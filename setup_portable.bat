@@ -101,6 +101,19 @@ if errorlevel 1 goto :error
 goto :launch_ready
 
 :launch_ready
+echo.
+echo [INFO] Kontroluji funkcnost HTTP zavislosti (requests/charset-normalizer)...
+"%PYTHON%" -c "import requests; import charset_normalizer; print('requests', requests.__version__, '| charset-normalizer', charset_normalizer.__version__)" >nul 2>&1
+if errorlevel 1 (
+    echo [VAROVANI] Balicek requests nebo charset-normalizer je poskozeny.
+    echo [INFO] Ciste preinstaluji pouze tyto dve HTTP zavislosti...
+    "%PYTHON%" -m pip install --force-reinstall --no-cache-dir "charset-normalizer>=3.3,<4" "requests==2.31.0"
+    if errorlevel 1 goto :dependency_repair_error
+)
+"%PYTHON%" -c "import requests; import charset_normalizer; print('requests', requests.__version__, '| charset-normalizer', charset_normalizer.__version__)" 
+if errorlevel 1 goto :dependency_repair_error
+echo [OK] HTTP zavislosti jsou funkcni.
+
 echo [INFO] Overuji kompatibilitu lokalniho CPU backendu...
 if not exist "data\llama_backend.json" (
     "%PYTHON%" tools\verify_existing_llama_backend.py
@@ -112,6 +125,12 @@ if not exist "data\llama_backend.json" (
 )
 echo [OK] Portable prostredi je pripravene.
 exit /b 0
+
+:dependency_repair_error
+echo.
+echo [CHYBA] Oprava HTTP zavislosti se nezdarila nebo jejich import stale selhava.
+echo Server nebyl spusten. Ostatni balicky a data nebyly hromadne mazany.
+goto :error
 
 :download_error
 echo [CHYBA] Stazeni souboru se nezdarilo. Zkontroluj pripojeni k internetu.
