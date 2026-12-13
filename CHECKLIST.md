@@ -249,6 +249,7 @@ Podrobný návrh: [docs/DATOVY_MODEL.md](docs/DATOVY_MODEL.md). Návrh zatím ne
 - [x] Přidat serverovou tvorbu HTML, MD, TXT, JSON, PY, JS, CSS, CSV, DOCX, ODT, ODS, ODP, PDF, RTF, XLSX a PPTX.
 - [x] Přidat rozhraní pro výběr formátu a stažení poslední odpovědi jako souboru.
 - [x] Přidat testy pro omezení kontextu, bezpečnost endpointu a vytváření souborů.
+- [x] Doplnit kontrolu ReportLab do Windows portable setupu a odstranit pevné verze Requests z opravného postupu.
 - [ ] Spustit kompletní testy na Windows portable Python.
 - [ ] Prakticky ověřit české znaky v PDF a otevření všech kancelářských formátů v LibreOffice / MS Office.
 - [ ] Ověřit export delších odpovědí a skutečných HTML/Python/JSON kódových bloků.
