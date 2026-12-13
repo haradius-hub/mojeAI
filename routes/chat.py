@@ -144,8 +144,11 @@ def _build_history_context(messages, max_chars=MAX_HISTORY_CHARS, max_messages=M
         "Starší zprávy zůstávají zachované v historii konverzace.]"
         if omitted_messages else ""
     )
-    remaining = max(0, max_chars - len(omission_note) - (2 if omission_note else 0))
+    truncation_note = "[Část historie byla vynechána kvůli nastavenému limitu kontextu.]"
+    remaining = max(0, max_chars - len(omission_note) - (2 if omission_note else 0)
+                    - len(truncation_note) - 2)
     selected = []
+    history_truncated = False
     for message in reversed(messages[-max_messages:]):
         role = message.get("role")
         if role not in labels:
@@ -153,6 +156,7 @@ def _build_history_context(messages, max_chars=MAX_HISTORY_CHARS, max_messages=M
         prefix = labels[role] + ":\\n"
         available = max(0, remaining - len(prefix))
         if available <= 0:
+            history_truncated = True
             break
         content = (message.get("content") or "").strip()
         attachment_parts = []
@@ -165,12 +169,15 @@ def _build_history_context(messages, max_chars=MAX_HISTORY_CHARS, max_messages=M
         if attachment_parts:
             content += "\\n\\n" + "\\n\\n".join(attachment_parts)
         if len(content) > available:
-            content = content[-available:]
+            content = content[-available:] if available else ""
+            history_truncated = True
         if not content:
             break
         selected.append((role, content))
         remaining -= len(prefix) + len(content)
         if remaining <= 0:
+            if len(selected) < len(messages[-max_messages:]):
+                history_truncated = True
             break
     selected.reverse()
     if not selected:
@@ -178,7 +185,8 @@ def _build_history_context(messages, max_chars=MAX_HISTORY_CHARS, max_messages=M
     result = "\\n\\n".join(
         f"{labels[role]}:\\n{content}" for role, content in selected
     )
-    return (omission_note + "\\n\\n" + result) if omission_note else result
+    notes = [note for note in (omission_note, truncation_note if history_truncated else "") if note]
+    return ("\\n\\n".join(notes) + "\\n\\n" + result) if notes else result
 
 def hledej_na_internetu(dotaz):
     dotaz_lower = dotaz.lower()
