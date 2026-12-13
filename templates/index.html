@@ -100,6 +100,18 @@
     </div>
 
     <div class="section">
+        <label>📚 Limity kontextu a historie</label>
+        <div class="context-setting"><span>Max. délka dotazu (znaky)</span><input type="number" id="maxQueryChars" min="1000" max="200000" step="1000"></div>
+        <div class="context-setting"><span>Historie v kontextu (znaky)</span><input type="number" id="maxHistoryChars" min="2000" max="500000" step="1000"></div>
+        <div class="context-setting"><span>Počet předchozích zpráv</span><input type="number" id="maxHistoryMessages" min="2" max="200" step="1"></div>
+        <div class="context-setting"><span>Přílohy v kontextu (znaky)</span><input type="number" id="maxAttachmentContextChars" min="1000" max="500000" step="1000"></div>
+        <div class="context-setting"><span>Cloudový kontext (tokeny)</span><input type="number" id="cloudContextTokens" min="4096" max="1000000" step="1024"></div>
+        <div class="context-setting"><span>Rezerva na odpověď (tokeny)</span><input type="number" id="responseReserveTokens" min="512" max="100000" step="512"></div>
+        <button class="secondary" onclick="ulozLimityKontextu()">💾 Uložit limity kontextu</button>
+        <div class="context-help">U lokálních modelů se použije nastavené n_ctx. U cloudových modelů je limit orientační a měl by odpovídat schopnostem zvoleného modelu. Starší historie ani původní přílohy se při zkrácení nemažou.</div>
+    </div>
+
+    <div class="section">
         <div style="display:flex;justify-content:space-between;align-items:center;">
             <label style="margin:0;">🧠 Paměť</label>
             <button onclick="nactiPamet()" style="width:auto;padding:2px 10px;font-size:11px;background:#1f6feb;">↻</button>
@@ -122,6 +134,26 @@
     </div>
     <div class="chat-messages" id="messages">
         <div class="message assistant">👋 Ahoj! Zeptej se mě na cokoli. Mám přístup k tvé paměti a připojeným složkám.<span class="time">Právě teď</span></div>
+    </div>
+    <div class="artifact-toolbar">
+        <span>📄 Vytvořit soubor z poslední odpovědi:</span>
+        <select id="artifactFormat" aria-label="Formát výstupního souboru">
+            <option value="html">HTML</option>
+            <option value="docx">Word DOCX</option>
+            <option value="odt">OpenDocument ODT</option>
+            <option value="pdf">PDF</option>
+            <option value="md">Markdown</option>
+            <option value="txt">TXT</option>
+            <option value="json">JSON</option>
+            <option value="py">Python</option>
+            <option value="js">JavaScript</option>
+            <option value="css">CSS</option>
+            <option value="csv">CSV</option>
+            <option value="xlsx">Excel XLSX</option>
+            <option value="pptx">PowerPoint PPTX</option>
+            <option value="rtf">RTF</option>
+        </select>
+        <button type="button" id="createArtifactButton" onclick="vytvorSouborZOdpovedi()">⬇ Vytvořit a stáhnout</button>
     </div>
     <div class="chat-input">
         <input type="file" id="fileInput" multiple style="display: none;" accept=".pdf,.txt,.md,.py,.csv,.htm,.html,.css,.js,.docx,.xlsx,.pptx,.odt,.ods,.odp">
