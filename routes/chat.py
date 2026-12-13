@@ -143,11 +143,10 @@ def _saved_attachment_text(attachment):
 def _build_history_context(messages, max_chars=MAX_HISTORY_CHARS, max_messages=MAX_HISTORY_MESSAGES):
     """Build bounded chronological context; the full database history is never modified."""
     labels = {"user": "UŽIVATEL", "assistant": "ASISTENT"}
-    omitted_messages = max(0, len(messages) - max_messages)
     omission_note = (
-        f"[Do kontextu bylo vybráno posledních {max_messages} zpráv z {len(messages)}. "
-        "Starší zprávy zůstávají zachované v historii konverzace.]"
-        if omitted_messages else ""
+        f"[Do kontextu se předává nejvýše posledních {max_messages} zpráv. "
+        "Úplná historie zůstává zachovaná v konverzaci.]"
+        if len(messages) >= max_messages else ""
     )
     truncation_note = "[Část historie byla vynechána kvůli nastavenému limitu kontextu.]"
     remaining = max(0, max_chars - len(omission_note) - (2 if omission_note else 0)
