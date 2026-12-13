@@ -5,6 +5,7 @@ let vybraneSoubory = [];
 let aktivniKonverzaceId = null;
 let aktivniRequestId = null;
 let probihaOdesilaniDotazu = false;
+let posledniOdpovedProExport = '';
 
 function zobrazToast(zprava, error = false) {
     const toast = document.getElementById('toast');
@@ -170,6 +171,12 @@ async function nactiKonfiguraci() {
         
         document.getElementById('nCtx').value = data.config.n_ctx || 2048;
         document.getElementById('nThreads').value = data.config.n_threads || 4;
+        document.getElementById('maxQueryChars').value = data.config.max_query_chars || 40000;
+        document.getElementById('maxHistoryChars').value = data.config.max_history_chars || 60000;
+        document.getElementById('maxHistoryMessages').value = data.config.max_history_messages || 30;
+        document.getElementById('maxAttachmentContextChars').value = data.config.max_attachment_context_chars || 30000;
+        document.getElementById('cloudContextTokens').value = data.config.cloud_context_tokens || 32768;
+        document.getElementById('responseReserveTokens').value = data.config.response_reserve_tokens || 4096;
         
         nactiSlozky();
         nactiPamet();
@@ -352,6 +359,39 @@ async function ulozVykon() {
         zobrazToast('✅ Výkon uložen. (Změna se projeví při dalším dotazu)');
     } catch (e) {
         zobrazToast('❌ Chyba při ukládání', true);
+    }
+}
+
+async function ulozLimityKontextu() {
+    const ids = {
+        max_query_chars: 'maxQueryChars',
+        max_history_chars: 'maxHistoryChars',
+        max_history_messages: 'maxHistoryMessages',
+        max_attachment_context_chars: 'maxAttachmentContextChars',
+        cloud_context_tokens: 'cloudContextTokens',
+        response_reserve_tokens: 'responseReserveTokens'
+    };
+    const values = {};
+    for (const [key, id] of Object.entries(ids)) {
+        const value = Number(document.getElementById(id).value);
+        if (!Number.isInteger(value) || value <= 0) {
+            zobrazToast('❌ Zkontroluj číselné limity kontextu.', true);
+            return;
+        }
+        values[key] = value;
+    }
+    try {
+        const res = await fetch('/api/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(values)
+        });
+        const data = await res.json();
+        if (!res.ok || data.status !== 'ok') throw new Error(data.zprava || 'HTTP ' + res.status);
+        zobrazToast('✅ Limity kontextu uloženy. Projeví se při dalších požadavcích.');
+    } catch (error) {
+        zobrazToast('❌ Limity se nepodařilo uložit: ' + error.message, true);
+        await nactiKonfiguraci();
     }
 }
 
@@ -652,6 +692,9 @@ async function poslatDotaz(options = {}) {
         // I při chybě ukládání odpovědi může být uživatelská zpráva už uložena.
         // Zachováme proto ID konverzace i pro případné pokračování.
         if (data.conversation_id) aktivniKonverzaceId = data.conversation_id;
+        if (typeof data.odpoved === 'string' && data.status !== 'failed') {
+            posledniOdpovedProExport = data.odpoved;
+        }
         if (!res.ok) {
             throw new Error(data.odpoved || `Server vrátil chybu HTTP ${res.status}`);
         }
@@ -683,6 +726,42 @@ async function poslatDotaz(options = {}) {
 }
 
 
+
+async function vytvorSouborZOdpovedi() {
+    const content = posledniOdpovedProExport;
+    if (!content || !content.trim()) {
+        zobrazToast('Nejprve musí být v aktuální konverzaci odpověď asistenta.', true);
+        return;
+    }
+    const button = document.getElementById('createArtifactButton');
+    const format = document.getElementById('artifactFormat').value;
+    button.disabled = true;
+    const originalText = button.textContent;
+    button.textContent = '⏳ Vytvářím…';
+    try {
+        const res = await fetch('/api/artifacts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content, format })
+        });
+        const data = await res.json();
+        if (!res.ok || data.status !== 'ok') {
+            throw new Error(data.message || 'HTTP ' + res.status);
+        }
+        const link = document.createElement('a');
+        link.href = data.download_url;
+        link.download = data.filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        zobrazToast('✅ Soubor vytvořen: ' + data.filename);
+    } catch (error) {
+        zobrazToast('❌ Soubor se nepodařilo vytvořit: ' + error.message, true);
+    } finally {
+        button.disabled = false;
+        button.textContent = originalText;
+    }
+}
 
 // ====== SPRÁVA HISTORIE KONVERZACÍ ======
 let posledniPanel = "conversations";
@@ -1001,6 +1080,11 @@ async function otevriKonverzaci(conversationId) {
         aktivniKonverzaceId = data.id;
         const messages = document.getElementById("messages");
         messages.replaceChildren();
+        const assistantMessages = (data.messages || []).filter(message =>
+            message.role === "assistant" && message.status !== "failed" && message.status !== "interrupted"
+        );
+        posledniOdpovedProExport = assistantMessages.length
+            ? (assistantMessages[assistantMessages.length - 1].content || "") : "";
 
         (data.messages || []).forEach(message => {
             const wrapper = document.createElement("div");
