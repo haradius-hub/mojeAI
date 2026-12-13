@@ -41,16 +41,15 @@ def _unwrap_code_fence(content, fmt=None):
         "js": {"javascript", "js"}, "css": {"css"},
         "json": {"json"}, "csv": {"csv"},
     }
+    pattern = re.compile(r"(?m)^ {0,3}(\\x60{3,})([a-zA-Z0-9_+-]*)\\s*\\n([\\s\\S]*?)\\n\\1\\s*$", re.I)
+    blocks = pattern.findall(content)
     if fmt in aliases:
-        pattern = re.compile(r"\`\`\`([a-zA-Z0-9_+-]*)\\s*\\n([\\s\\S]*?)\\n\`\`\`", re.I)
-        blocks = pattern.findall(content)
-        for language, code in blocks:
+        for _fence, language, code in blocks:
             if language.lower() in aliases[fmt]:
                 return code
-        if blocks and not content.strip().startswith("\`\`\`"):
-            return blocks[0][1]
-    match = re.fullmatch(r"\\s*\`\`\`[a-zA-Z0-9_+-]*\\s*\\n([\\s\\S]*?)\\n\`\`\`\\s*", content)
-    return match.group(1) if match else content
+    if blocks and content.lstrip().startswith(chr(96) * 3):
+        return blocks[0][2]
+    return content
 
 def _plain_lines(content):
     return [line.rstrip() for line in content.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
