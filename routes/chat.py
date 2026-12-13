@@ -119,14 +119,14 @@ def _saved_attachment_text(attachment):
         if extension == ".pdf":
             from pypdf import PdfReader
             reader = PdfReader(path)
-            return "\n".join((page.extract_text() or "") for page in reader.pages[:100])[:12000]
+            return "\n".join((page.extract_text() or "") for page in reader.pages[:100])[:30000]
         if extension in {".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp"}:
-            return extract_document_text(path, extension)[:12000]
+            return extract_document_text(path, extension)[:30000]
         if extension in {
             ".txt", ".md", ".py", ".csv", ".htm", ".html", ".css", ".js"
         }:
             with open(path, "r", encoding="utf-8-sig") as file:
-                return file.read(12000)
+                return file.read(30000)
     except Exception as exc:
         print(
             f"[VAROVANI] Starší přílohu {attachment.get('original_name', '')} "
@@ -450,9 +450,21 @@ def chat():
     except (TypeError, ValueError):
         input_budget_chars = 100000
 
+    base_required_chars = (
+        len(config.get("system_prompt", "")) + len(kontext) + len(internet_info)
+        + len(dotaz) + 1500
+    )
+    if base_required_chars > input_budget_chars:
+        return jsonify({
+            "odpoved": (
+                "Dotaz a základní instrukce jsou příliš dlouhé pro kontext zvoleného modelu. "
+                "Zkrať dotaz, nebo zvyš jeho kontextové okno v nastavení modelu."
+            )
+        }), 413
+
     attachment_budget = min(
         int(config.get("max_attachment_context_chars", 30000)),
-        max(1000, input_budget_chars // 3)
+        max(0, (input_budget_chars - base_required_chars) // 2)
     )
     if len(text_ze_souboru) > attachment_budget:
         text_ze_souboru = (
@@ -460,10 +472,7 @@ def chat():
             + "\n[Obsah příloh byl zkrácen podle nastaveného rozpočtu kontextu. Původní soubory zůstávají uložené.]"
         )
 
-    fixed_context_chars = (
-        len(config.get("system_prompt", "")) + len(kontext) + len(internet_info)
-        + len(text_ze_souboru) + len(dotaz) + 1500
-    )
+    fixed_context_chars = base_required_chars + len(text_ze_souboru)
     history_budget = min(
         int(config.get("max_history_chars", MAX_HISTORY_CHARS)),
         max(0, input_budget_chars - fixed_context_chars)
