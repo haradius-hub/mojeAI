@@ -56,7 +56,7 @@ class ArtifactRouteTests(unittest.TestCase):
         for fmt, extension in expected.items():
             with self.subTest(format=fmt):
                 response = self.client.post("/api/artifacts", json={
-                    "content": "# Test\\n\\nŘešení",
+                    "content": "# Test\n\nŘešení",
                     "format": fmt
                 })
                 self.assertEqual(response.status_code, 200, response.get_json())
@@ -64,7 +64,7 @@ class ArtifactRouteTests(unittest.TestCase):
                 path = os.path.join(Config.DATA_DIR, "artifacts", artifact_id + extension)
                 self.assertTrue(zipfile.is_zipfile(path))
         pdf = self.client.post("/api/artifacts", json={
-            "content": "# Test\\n\\nŘešení",
+            "content": "# Test\n\nŘešení",
             "format": "pdf"
         })
         self.assertEqual(pdf.status_code, 200, pdf.get_json())
