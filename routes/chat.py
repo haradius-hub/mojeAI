@@ -445,8 +445,13 @@ def chat():
             context_tokens = max(512, int(config.get("n_ctx", 2048)))
         else:
             context_tokens = max(4096, int(config.get("cloud_context_tokens", 32768)))
-        response_reserve = max(512, int(config.get("response_reserve_tokens", 4096)))
-        input_budget_chars = max(4000, (context_tokens - min(response_reserve, context_tokens - 512)) * 4)
+        response_reserve = max(256, int(config.get("response_reserve_tokens", 4096)))
+        if model_id.startswith(("ollama/", "lokalni_")):
+            # U malých lokálních oken nerezervuj více než čtvrtinu pro výstup.
+            response_reserve = min(response_reserve, max(256, context_tokens // 4))
+        else:
+            response_reserve = min(response_reserve, max(256, context_tokens // 2))
+        input_budget_chars = max(1024, (context_tokens - response_reserve) * 4)
     except (TypeError, ValueError):
         input_budget_chars = 100000
 
