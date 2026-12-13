@@ -67,8 +67,10 @@ Server naslouchá pouze na lokálním rozhraní.
 - Ukládat textové záznamy dlouhodobé paměti do souborů a SQLite.
 - Vyhledávat v paměti pomocí embeddingů; vyžaduje `llama-cpp-python` a embedding model.
 - Vyhledávat na internetu a získávat počasí.
-- Přijmout soubory PDF, TXT, MD, PY, CSV, DOCX, XLSX, PPTX, ODT, ODS a ODP jako součást chatového požadavku.
+- Přijmout soubory PDF, TXT, MD, PY, CSV, HTML/HTM, CSS, JS, DOCX, XLSX, PPTX, ODT, ODS a ODP jako součást chatového požadavku.
 - Zobrazit u vybrané přílohy název, typ a velikost a umožnit její odebrání před odesláním.
+- Nastavit samostatné limity dotazu, historie, počtu zpráv, příloh a cílového kontextu modelu; úplná historie zůstává uložená.
+- Vytvářet a stahovat výstupy z odpovědi v HTML, Markdown, TXT, JSON, PY, JS, CSS, CSV, DOCX, ODT/ODS/ODP, PDF, RTF, XLSX a PPTX.
 - Ukládat API klíče do lokálních souborů.
 - Evidovat projekty a povolené složky přes základní API.
 
@@ -83,6 +85,10 @@ Následující funkce jsou plánované, nikoli dokončené:
 - Oddělenou paměť a kontext pro jednotlivé projekty.
 - Uživatelské rozhraní pro správu projektů.
 - Ověřený GPU instalační a spouštěcí režim.
+
+## Výstupní soubory
+
+Soubor se vytváří lokálně z poslední odpovědi přes volbu formátu v liště pod chatem. Word se exportuje jako moderní DOCX (nikoli starý binární DOC); OpenDocument je rozdělen na ODT, ODS a ODP.
 
 ## API klíče
 
