@@ -47,6 +47,31 @@ class ArtifactRouteTests(unittest.TestCase):
         self.assertIn("<!doctype html>", html.lower())
         self.assertIn("&lt;světe&gt;", html)
 
+    def test_office_and_pdf_formats_create_real_container_files(self):
+        import zipfile
+        expected = {
+            "docx": ".docx", "odt": ".odt", "ods": ".ods",
+            "odp": ".odp", "xlsx": ".xlsx", "pptx": ".pptx",
+        }
+        for fmt, extension in expected.items():
+            with self.subTest(format=fmt):
+                response = self.client.post("/api/artifacts", json={
+                    "content": "# Test\\n\\nŘešení",
+                    "format": fmt
+                })
+                self.assertEqual(response.status_code, 200, response.get_json())
+                artifact_id = response.get_json()["artifact_id"]
+                path = os.path.join(Config.DATA_DIR, "artifacts", artifact_id + extension)
+                self.assertTrue(zipfile.is_zipfile(path))
+        pdf = self.client.post("/api/artifacts", json={
+            "content": "# Test\\n\\nŘešení",
+            "format": "pdf"
+        })
+        self.assertEqual(pdf.status_code, 200, pdf.get_json())
+        pdf_id = pdf.get_json()["artifact_id"]
+        with open(os.path.join(Config.DATA_DIR, "artifacts", pdf_id + ".pdf"), "rb") as file:
+            self.assertTrue(file.read(5).startswith(b"%PDF-"))
+
     def test_invalid_format_is_rejected(self):
         response = self.client.post("/api/artifacts", json={
             "content": "test",
