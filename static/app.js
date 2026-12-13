@@ -751,9 +751,15 @@ async function vytvorSouborZOdpovedi() {
         const link = document.createElement('a');
         link.href = data.download_url + '?name=' + encodeURIComponent(data.filename);
         link.download = data.filename;
-        document.body.appendChild(link);
+        link.className = 'message-attachment';
+        link.textContent = '⬇ ' + data.filename;
+        const notice = document.createElement('div');
+        notice.className = 'message assistant';
+        notice.append('Soubor vytvořen: ', link);
+        const messages = document.getElementById('messages');
+        messages.appendChild(notice);
+        messages.scrollTop = messages.scrollHeight;
         link.click();
-        link.remove();
         zobrazToast('✅ Soubor vytvořen: ' + data.filename);
     } catch (error) {
         zobrazToast('❌ Soubor se nepodařilo vytvořit: ' + error.message, true);
