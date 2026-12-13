@@ -15,7 +15,8 @@ class Config:
     @classmethod
     def init_dirs(cls):
         for path in [cls.PAMET_DIR, cls.API_KLICE_DIR, cls.DATA_DIR, cls.MODELY_DIR,
-                     cls.AUXILIARY_MODELS_DIR, cls.EMBEDDINGS_DIR]:
+                     cls.AUXILIARY_MODELS_DIR, cls.EMBEDDINGS_DIR,
+                     os.path.join(cls.DATA_DIR, "artifacts")]:
             os.makedirs(path, exist_ok=True)
 
         # Zachovej existující instalace: starý Nomic soubor přesuň do nové
@@ -33,8 +34,6 @@ class Config:
         cls.init_dirs()
         modely = []
         koreny = [cls.EMBEDDINGS_DIR]
-        # Jediná podporovaná zpětná cesta: starý Nomic soubor, pokud jej
-        # operační systém nedovolil přesunout. Ostatní chatovací GGUF sem nepatří.
         legacy_nomic = os.path.join(cls.MODELY_DIR, "nomic-embed-text-v1.5.Q8_0.gguf")
         if os.path.isfile(legacy_nomic):
             koreny.append(cls.MODELY_DIR)
@@ -65,13 +64,22 @@ class Config:
             "max_vzpominek": 5,
             "pouzit_gpu": False,
             "gpu_vrstev": 25,
-            "n_ctx": 2048,      # Výchozí velikost kontextu
-            "n_threads": 4      # Výchozí počet vláken CPU
+            "n_ctx": 2048,
+            "n_threads": 4,
+            # Samostatné limity konverzace; historie v DB se nikdy nezkracuje.
+            "max_query_chars": 40000,
+            "max_history_chars": 60000,
+            "max_history_messages": 30,
+            "max_attachment_context_chars": 30000,
+            "cloud_context_tokens": 32768,
+            "response_reserve_tokens": 4096
         }
         if os.path.exists(cls.CONFIG_FILE):
             try:
                 with open(cls.CONFIG_FILE, "r", encoding="utf-8") as f:
                     data = json.load(f)
+                    if not isinstance(data, dict):
+                        return vychozi
                     for k, v in vychozi.items():
                         if k not in data:
                             data[k] = v
