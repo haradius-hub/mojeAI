@@ -21,6 +21,11 @@ from ddgs import DDGS
 
 chat_bp = Blueprint('chat', __name__)
 
+ARTIFACT_OUTPUT_INSTRUCTIONS = """Pokud uživatel výslovně požádá o hotový soubor, připrav kompletní obsah tak, aby jej MojeAI mohla převést na skutečný soubor ke stažení.
+Pro HTML, Python, JavaScript, CSS, JSON a CSV vrať pouze jeden úplný odpovídající kódový blok s jazykovým označením (html, python, javascript, css, json nebo csv), bez úvodního a závěrečného komentáře.
+Pro DOCX, ODT, ODS, ODP, PDF, RTF a Markdown připrav kompletní finální obsah dokumentu; používej přehledné nadpisy, odstavce a seznamy, bez vysvětlování mimo samotný dokument.
+Nevydávej neúplnou ukázku za hotové řešení. Pokud chybí důležité zadání, nejprve se doptáš."""
+
 _provider_processes = {}
 _cancelled_provider_requests = set()
 _finished_provider_requests = set()
@@ -505,6 +510,7 @@ def chat():
     )
 
     prompt = f"""{config.get('system_prompt')}
+{ARTIFACT_OUTPUT_INSTRUCTIONS}
 Aktualni datum a cas: {ted}
 PAMET:
 {kontext}
@@ -721,6 +727,7 @@ def retry_message(conversation_id, message_id):
         )
         kontext = "\n".join(vzpominky) if vzpominky else "Zadne relevantni vzpominky."
         prompt = f"""{config.get('system_prompt')}
+{ARTIFACT_OUTPUT_INSTRUCTIONS}
 Aktualni datum a cas: {datetime.now().strftime("%d.%m.%Y %H:%M")}
 PAMET:
 {kontext}
