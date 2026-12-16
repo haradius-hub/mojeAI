@@ -160,7 +160,7 @@ def _write_rtf(path, content):
     paragraphs = [esc(line) for line in _plain_lines(content)]
     with open(path, "w", encoding="ascii", newline="") as file:
         file.write(r"{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}}\f0\fs22 " +
-                   r"\par " + r"\par ".join(paragraphs) + "}")
+                   r"\par ".join(paragraphs) + "}")
 def _write_xlsx(path, content):
     from openpyxl import Workbook
     workbook = Workbook()
