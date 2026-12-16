@@ -72,6 +72,19 @@ class ArtifactRouteTests(unittest.TestCase):
         with open(os.path.join(Config.DATA_DIR, "artifacts", pdf_id + ".pdf"), "rb") as file:
             self.assertTrue(file.read(5).startswith(b"%PDF-"))
 
+    def test_rtf_export_contains_unicode_text_and_paragraphs(self):
+        response = self.client.post("/api/artifacts", json={
+            "content": "První řádek\nDruhý řádek – řešení",
+            "format": "rtf"
+        })
+        self.assertEqual(response.status_code, 200, response.get_json())
+        artifact_id = response.get_json()["artifact_id"]
+        path = os.path.join(Config.DATA_DIR, "artifacts", artifact_id + ".rtf")
+        with open(path, encoding="ascii") as file:
+            rtf = file.read()
+        self.assertTrue(rtf.startswith(r"{\rtf1"))
+        self.assertIn(r"\u345?", rtf)
+
     def test_invalid_format_is_rejected(self):
         response = self.client.post("/api/artifacts", json={
             "content": "test",
