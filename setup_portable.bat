@@ -105,9 +105,11 @@ echo.
 echo [INFO] Kontroluji funkcnost HTTP zavislosti (requests)...
 "%PYTHON%" -c "import requests; from requests.utils import get_encoding_from_headers"
 if errorlevel 1 (
-    echo [CHYBA] Knihovna requests se nepodarila nacist.
-    echo Zkontroluj instalaci zavislosti pomoci setup_portable.bat.
-    goto :dependency_repair_error
+    echo [VAROVANI] HTTP knihovny jsou poskozene. Opravuji pouze requests a charset-normalizer...
+    "%PYTHON%" -m pip install --force-reinstall --no-deps --no-cache-dir "charset-normalizer>=3.3,<4" "requests>=2.31.0"
+    if errorlevel 1 goto :dependency_repair_error
+    "%PYTHON%" -c "import requests; from requests.utils import get_encoding_from_headers"
+    if errorlevel 1 goto :dependency_repair_error
 )
 "%PYTHON%" -c "import requests; print('requests', requests.__version__)"
 if errorlevel 1 goto :dependency_repair_error
