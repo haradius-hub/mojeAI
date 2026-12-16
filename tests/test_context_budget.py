@@ -33,6 +33,18 @@ class ContextAssemblyTests(unittest.TestCase):
         self.assertNotIn("STARŠÍ DOTAZ", result)
         self.assertLess(result.index("NOVĚJŠÍ DOTAZ"), result.index("NOVĚJŠÍ ODPOVĚĎ"))
 
+    def test_zero_character_budget_returns_no_history(self):
+        self.assertEqual(
+            _build_history_context([{"role": "user", "content": "dotaz"}], max_chars=0),
+            ""
+        )
+
+    def test_tiny_character_budget_is_never_exceeded(self):
+        result = _build_history_context(
+            [{"role": "user", "content": "Důležitý text"}], max_chars=8
+        )
+        self.assertLessEqual(len(result), 8)
+
     def test_context_respects_character_budget(self):
         messages = [
             {"role": "user", "content": "A" * 100},
