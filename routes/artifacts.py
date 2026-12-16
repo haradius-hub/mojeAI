@@ -156,10 +156,11 @@ def _write_rtf(path, content):
                 signed = code if code < 32768 else code - 65536
                 out.append(r"\u" + str(signed) + "?")
         return "".join(out)
+
+    paragraphs = [esc(line) for line in _plain_lines(content)]
     with open(path, "w", encoding="ascii", newline="") as file:
         file.write(r"{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}}\f0\fs22 " +
-                   r"\par" + "\n".join(esc(line) for line in _plain_lines(content)) + "}")
-
+                   r"\par " + r"\par ".join(paragraphs) + "}")
 def _write_xlsx(path, content):
     from openpyxl import Workbook
     workbook = Workbook()
@@ -240,11 +241,11 @@ def _write_artifact(path, fmt, content):
         return _write_xlsx(path, content)
     if fmt == "pptx":
         return _write_pptx(path, content)
-    if fmt == "html" and not re.search(r"<(?:!doctype|html|head|body|main|article|section|div|h[1-6]|p|table|script|style)\\b", content, re.I):
+    if fmt == "html" and not re.search(r"<(?:!doctype|html|head|body|main|article|section|div|h[1-6]|p|table|script|style)\b", content, re.I):
         from html import escape as html_escape
-        content = ("<!doctype html>\\n<html lang=\\"cs\\">\\n<head><meta charset=\\"utf-8\\">"
-                   "<meta name=\\"viewport\\" content=\\"width=device-width, initial-scale=1\\">"
-                   "<title>Výstup MojeAI</title></head>\\n<body><pre>"
+        content = ("<!doctype html>\n<html lang=\"cs\">\n<head><meta charset=\"utf-8\">"
+                   "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+                   "<title>Výstup MojeAI</title></head>\n<body><pre>"
                    + html_escape(content) + "</pre></body></html>")
     with open(path, "w", encoding="utf-8", newline="") as file:
         file.write(content)
