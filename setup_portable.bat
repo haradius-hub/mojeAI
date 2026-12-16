@@ -102,15 +102,14 @@ goto :launch_ready
 
 :launch_ready
 echo.
-echo [INFO] Kontroluji funkcnost HTTP zavislosti (requests/charset-normalizer)...
-"%PYTHON%" -c "import requests; import charset_normalizer; print('requests', requests.__version__, '| charset-normalizer', charset_normalizer.__version__)" >nul 2>&1
+echo [INFO] Kontroluji funkcnost HTTP zavislosti (requests)...
+"%PYTHON%" -c "import requests; from requests.utils import get_encoding_from_headers"
 if errorlevel 1 (
-    echo [VAROVANI] Balicek requests nebo charset-normalizer je poskozeny.
-    echo [INFO] Ciste preinstaluji pouze tyto dve HTTP zavislosti...
-    "%PYTHON%" -m pip install --force-reinstall --no-cache-dir "charset-normalizer>=3.3" "requests>=2.31.0"
-    if errorlevel 1 goto :dependency_repair_error
+    echo [CHYBA] Knihovna requests se nepodarila nacist.
+    echo Zkontroluj instalaci zavislosti pomoci setup_portable.bat.
+    goto :dependency_repair_error
 )
-"%PYTHON%" -c "import requests; import charset_normalizer; print('requests', requests.__version__, '| charset-normalizer', charset_normalizer.__version__)" 
+"%PYTHON%" -c "import requests; print('requests', requests.__version__)"
 if errorlevel 1 goto :dependency_repair_error
 echo [OK] HTTP zavislosti jsou funkcni.
 
