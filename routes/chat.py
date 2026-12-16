@@ -142,6 +142,11 @@ def _saved_attachment_text(attachment):
 
 def _build_history_context(messages, max_chars=MAX_HISTORY_CHARS, max_messages=MAX_HISTORY_MESSAGES):
     """Build bounded chronological context; the full database history is never modified."""
+    max_chars = max(0, int(max_chars))
+    max_messages = max(1, int(max_messages))
+    if max_chars == 0 or not messages:
+        return ""
+
     labels = {"user": "UŽIVATEL", "assistant": "ASISTENT"}
     omission_note = (
         f"[Do kontextu se předává nejvýše posledních {max_messages} zpráv. "
@@ -185,12 +190,14 @@ def _build_history_context(messages, max_chars=MAX_HISTORY_CHARS, max_messages=M
             break
     selected.reverse()
     if not selected:
-        return omission_note or "Žádné předchozí zprávy."
+        fallback = omission_note or "Žádné předchozí zprávy."
+        return fallback[:max_chars]
     result = "\n\n".join(
         f"{labels[role]}:\n{content}" for role, content in selected
     )
     notes = [note for note in (omission_note, truncation_note if history_truncated else "") if note]
-    return ("\n\n".join(notes) + "\n\n" + result) if notes else result
+    output = ("\n\n".join(notes) + "\n\n" + result) if notes else result
+    return output if len(output) <= max_chars else output[-max_chars:]
 
 def hledej_na_internetu(dotaz):
     dotaz_lower = dotaz.lower()
@@ -469,7 +476,7 @@ def chat():
             response_reserve = min(response_reserve, max(256, context_tokens // 4))
         else:
             response_reserve = min(response_reserve, max(256, context_tokens // 2))
-        input_budget_chars = max(1024, (context_tokens - response_reserve) * 3)
+        input_budget_chars = max(256, (context_tokens - response_reserve) * 3)
     except (TypeError, ValueError):
         input_budget_chars = 100000
 
