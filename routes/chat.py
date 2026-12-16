@@ -151,7 +151,7 @@ def _build_history_context(messages, max_chars=MAX_HISTORY_CHARS, max_messages=M
     omission_note = (
         f"[Do kontextu se předává nejvýše posledních {max_messages} zpráv. "
         "Úplná historie zůstává zachovaná v konverzaci.]"
-        if len(messages) >= max_messages else ""
+        if len(messages) > max_messages else ""
     )
     truncation_note = "[Část historie byla vynechána kvůli nastavenému limitu kontextu.]"
     remaining = max(0, max_chars - len(omission_note) - (2 if omission_note else 0)
