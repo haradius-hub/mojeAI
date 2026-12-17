@@ -226,7 +226,7 @@ def _saved_attachment_text(attachment):
         if extension in {".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp"}:
             return extract_document_text(path, extension)[:30000]
         if extension in {
-            ".txt", ".md", ".py", ".csv", ".htm", ".html", ".css", ".js"
+            ".txt", ".md", ".json", ".py", ".csv", ".htm", ".html", ".css", ".js"
         }:
             with open(path, "r", encoding="utf-8-sig") as file:
                 return file.read(30000)
@@ -417,7 +417,7 @@ def chat():
     upload_items = []
     celkova_velikost = 0
     povolene_pripony = {
-        '.pdf', '.txt', '.md', '.py', '.csv', '.htm', '.html', '.css', '.js',
+        '.pdf', '.txt', '.md', '.json', '.py', '.csv', '.htm', '.html', '.css', '.js',
         '.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp'
     }
 
