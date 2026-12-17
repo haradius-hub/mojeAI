@@ -1108,6 +1108,7 @@ async function otevriKonverzaci(conversationId) {
         posledniOdpovedProExport = assistantMessages.length
             ? (assistantMessages[assistantMessages.length - 1].content || "") : "";
 
+        let poradiOdpovedi = 0;
         (data.messages || []).forEach(message => {
             const wrapper = document.createElement("div");
             wrapper.className = "message " + (message.role === "user" ? "user" : "assistant");
@@ -1139,6 +1140,7 @@ async function otevriKonverzaci(conversationId) {
                 branch.addEventListener("click", () => vytvorNovouVetev(message));
                 wrapper.appendChild(branch);
             } else if (message.role === "assistant") {
+                const answerIndex = poradiOdpovedi++;
                 if (message.parent_message_id) {
                     const retry = document.createElement("button");
                     retry.type = "button";
@@ -1155,7 +1157,7 @@ async function otevriKonverzaci(conversationId) {
                 exportButton.className = "message-action";
                 exportButton.textContent = "⬇ Exportovat odpověď";
                 exportButton.addEventListener("click", () =>
-                    exportujOdpoved(message, (data.messages || []).indexOf(message), exportButton)
+                    exportujOdpoved(message, answerIndex, exportButton)
                 );
                 wrapper.appendChild(exportButton);
             }
