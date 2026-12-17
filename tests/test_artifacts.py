@@ -83,7 +83,7 @@ class ArtifactRouteTests(unittest.TestCase):
         with open(path, encoding="ascii") as file:
             rtf = file.read()
         self.assertTrue(rtf.startswith(r"{\rtf1"))
-        self.assertIn(r"\u283?", rtf)
+        self.assertIn(r"\u345?", rtf)
 
     def test_invalid_format_is_rejected(self):
         response = self.client.post("/api/artifacts", json={
