@@ -250,42 +250,43 @@ def _write_artifact(path, fmt, content):
     with open(path, "w", encoding="utf-8", newline="") as file:
         file.write(content)
 
-@artifacts_bp.route("/api/artifacts", methods=["POST"])
-def create_artifact():
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict):
-        return jsonify({"status": "error", "message": "Očekávána JSON data."}), 400
-    content = data.get("content")
-    fmt = data.get("format")
+class ArtifactError(Exception):
+    def __init__(self, message, status_code=400):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def create_artifact_file(content, fmt, requested_name="mojeai-vystup"):
+    """Create one managed downloadable artifact and return its public metadata."""
     if not isinstance(content, str) or not content.strip():
-        return jsonify({"status": "error", "message": "Obsah souboru nesmí být prázdný."}), 400
+        raise ArtifactError("Obsah souboru nesmí být prázdný.")
     if len(content) > MAX_ARTIFACT_CHARS:
-        return jsonify({"status": "error", "message": "Výstup překračuje limit 500 000 znaků."}), 413
+        raise ArtifactError("Výstup překračuje limit 500 000 znaků.", 413)
     if not isinstance(fmt, str) or fmt.lower() not in FORMATS:
-        return jsonify({"status": "error", "message": "Nepodporovaný výstupní formát."}), 400
+        raise ArtifactError("Nepodporovaný výstupní formát.")
     fmt = fmt.lower()
     content = _unwrap_code_fence(content, fmt)
     extension, mime_type = FORMATS[fmt]
-    requested_name = data.get("filename", "mojeai-vystup")
     if not isinstance(requested_name, str):
         requested_name = "mojeai-vystup"
     base = os.path.splitext(secure_filename(requested_name) or "mojeai-vystup")[0][:100]
     artifact_id = uuid.uuid4().hex
     directory = os.path.join(Config.DATA_DIR, "artifacts")
     os.makedirs(directory, exist_ok=True)
-    stored_name = artifact_id + extension
-    path = os.path.join(directory, stored_name)
+    path = os.path.join(directory, artifact_id + extension)
     try:
         _write_artifact(path, fmt, content)
     except ImportError as exc:
         if os.path.exists(path):
             os.remove(path)
-        return jsonify({"status": "error", "message": f"Chybí knihovna pro formát {fmt}: {exc}"}), 503
+        raise ArtifactError(f"Chybí knihovna pro formát {fmt}: {exc}", 503) from exc
     except Exception as exc:
         if os.path.exists(path):
             os.remove(path)
-        return jsonify({"status": "error", "message": f"Soubor se nepodařilo vytvořit ({type(exc).__name__})."}), 400
-    return jsonify({
+        raise ArtifactError(
+            f"Soubor se nepodařilo vytvořit ({type(exc).__name__})."
+        ) from exc
+    return {
         "status": "ok",
         "artifact_id": artifact_id,
         "filename": base + extension,
@@ -293,7 +294,21 @@ def create_artifact():
         "mime_type": mime_type,
         "size_bytes": os.path.getsize(path),
         "created_at": datetime.now().isoformat(timespec="seconds"),
-    })
+    }
+
+
+@artifacts_bp.route("/api/artifacts", methods=["POST"])
+def create_artifact():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"status": "error", "message": "Očekávána JSON data."}), 400
+    try:
+        result = create_artifact_file(
+            data.get("content"), data.get("format"), data.get("filename", "mojeai-vystup")
+        )
+    except ArtifactError as exc:
+        return jsonify({"status": "error", "message": str(exc)}), exc.status_code
+    return jsonify(result)
 
 @artifacts_bp.route("/api/artifacts/<artifact_id>", methods=["GET"])
 def download_artifact(artifact_id):
