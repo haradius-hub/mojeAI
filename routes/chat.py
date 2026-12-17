@@ -542,7 +542,10 @@ ODPOVED:"""
         user_message = conversation_manager.add_message(
             conversation_id, "user", dotaz, parent_message_id=parent_message_id,
             provider=provider, model=model_id,
-            usage_json=json.dumps({"force_search": force_search}, ensure_ascii=False)
+            usage_json=json.dumps({
+                "force_search": force_search,
+                "chce_hledat": chce_hledat,
+            }, ensure_ascii=False)
         )
 
         if source_message is not None:
@@ -706,7 +709,7 @@ def retry_message(conversation_id, message_id):
             metadata = json.loads(user_message.get("usage_json") or "{}")
         except (TypeError, ValueError):
             metadata = {}
-        force_search = metadata.get("force_search", False) is True
+        force_search = metadata.get("chce_hledat", metadata.get("force_search", False)) is True
 
         history_limit = int(config.get("max_history_messages", MAX_HISTORY_MESSAGES))
         history_limit = min(50, max(1, history_limit))
@@ -718,6 +721,10 @@ def retry_message(conversation_id, message_id):
         internet_info = ""
         if force_search:
             vysledky = hledej_na_internetu(user_message["content"])
+            memory_manager.uloz(
+                f"Internetove vyhledavani: {user_message['content']}\\nVysledek: {vysledky}",
+                zdroj="internet"
+            )
             internet_info = (
                 "\nDŮLEŽITÉ: Níže jsou výsledky vyhledávání na internetu. POUŽIJ JE ve své odpovědi.\n"
                 "VÝSLEDKY Z INTERNETU:\n" + vysledky + "\n"
