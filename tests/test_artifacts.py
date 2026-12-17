@@ -85,6 +85,23 @@ class ArtifactRouteTests(unittest.TestCase):
         self.assertTrue(rtf.startswith(r"{\rtf1"))
         self.assertIn(r"\u345?", rtf)
 
+
+    def test_html_export_unwraps_code_fence_with_filename_metadata(self):
+        fence = chr(96) * 3
+        html_source = "<!doctype html><html><body>Hotová stránka</body></html>"
+        content = fence + "html filename=stranka.html\n" + html_source + "\n" + fence
+        response = self.client.post("/api/artifacts", json={
+            "content": content,
+            "format": "html",
+            "filename": "stranka"
+        })
+        self.assertEqual(response.status_code, 200, response.get_json())
+        artifact_id = response.get_json()["artifact_id"]
+        path = os.path.join(Config.DATA_DIR, "artifacts", artifact_id + ".html")
+        with open(path, encoding="utf-8") as file:
+            self.assertEqual(file.read(), html_source)
+
+
     def test_invalid_format_is_rejected(self):
         response = self.client.post("/api/artifacts", json={
             "content": "test",
