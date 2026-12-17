@@ -40,17 +40,20 @@ def _is_explicit_file_request(prompt):
     """Avoid converting ordinary code examples into files."""
     text = (prompt or "").lower()
     asks_to_create = re.search(
-        r"\b(vytvoř|vytvor|vygeneruj|napiš|napis|naprogramuj|udělej|udelej|"
-        r"připrav|priprav|create|generate|build|write)\b", text
+        r"\b(vytvoř|vytvor|vytvořit|vytvorit|vygeneruj|napiš|napis|napsat|naprogramuj|udělej|udelej|udělat|udelat|chci|potřebuji|potrebuji|připrav|priprav|create|generate|build|write)\b",
+        text
     )
     names_file = re.search(
-        r"\b(soubor\w*|html|kalkulačk\w*|kalkulack\w*|stránk\w*|"
-        r"strank\w*|aplikac\w*|skript\w*|program\w*|web)\b", text
+        r"\b(soubor\w*|html|pdf|docx|odt|ods|odp|rtf|md|markdown|txt|xlsx|pptx|"
+        r"python|javascript|css|json|csv|kalkulačk\w*|kalkulack\w*|stránk\w*|"
+        r"strank\w*|aplikac\w*|skript\w*|program\w*|web|word|excel|powerpoint)\b",
+        text
     )
     return bool(asks_to_create and names_file)
 
+
 def _create_requested_artifact(prompt, answer):
-    """Convert one explicit, complete code-file response into a managed download."""
+    """Convert an explicit file request into a managed downloadable artifact."""
     if not _is_explicit_file_request(prompt) or not isinstance(answer, str):
         return answer
     pattern = re.compile(
@@ -59,18 +62,44 @@ def _create_requested_artifact(prompt, answer):
         re.IGNORECASE
     )
     match = pattern.fullmatch(answer)
-    if not match:
+    requested_formats = [
+        (r"\b(html|htm)\b", "html"),
+        (r"\b(pdf)\b", "pdf"),
+        (r"\b(docx|word)\b", "docx"),
+        (r"\b(odt)\b", "odt"), (r"\b(ods)\b", "ods"),
+        (r"\b(odp)\b", "odp"), (r"\b(rtf)\b", "rtf"),
+        (r"\b(markdown|md)\b", "md"), (r"\b(txt)\b", "txt"),
+        (r"\b(xlsx|excel)\b", "xlsx"), (r"\b(pptx|powerpoint)\b", "pptx"),
+    ]
+    prompt_format = next(
+        (fmt for expression, fmt in requested_formats
+         if re.search(expression, prompt, re.IGNORECASE)),
+        None
+    )
+    if match:
+        fmt = _AUTO_ARTIFACT_LANGUAGES[match.group(2).lower()]
+        content = match.group(4)
+        filename = match.group(3)
+    elif prompt_format in {"pdf", "docx", "odt", "ods", "odp", "rtf", "md", "txt", "xlsx", "pptx"}:
+        fmt = prompt_format
+        content = answer
+        filename = None
+    else:
         return answer
-    fmt = _AUTO_ARTIFACT_LANGUAGES[match.group(2).lower()]
-    filename = match.group(3)
     if not filename:
-        filename = "kalkulacka" if re.search(r"kalkulačk|kalkulack", prompt, re.IGNORECASE) else "vystup"
+        filename = (
+            "kalkulacka" if re.search(r"kalkulačk|kalkulack", prompt, re.IGNORECASE)
+            else "dokument" if fmt in {"pdf", "docx", "odt", "md", "txt", "rtf"}
+            else "vystup"
+        )
     try:
-        artifact = create_artifact_file(match.group(4), fmt, filename)
+        artifact = create_artifact_file(content, fmt, filename)
     except ArtifactError as exc:
         print(f"[VAROVANI] Automatické vytvoření souboru selhalo: {exc}")
-        return (f"Soubor se nepodařilo automaticky vytvořit: {exc}. "
-                "Zdrojový kód ponechávám níže.\\n\\n" + answer)
+        return (
+            f"Soubor se nepodařilo automaticky vytvořit: {exc}. "
+            "Zdrojový kód ponechávám níže.\n\n" + answer
+        )
     download_url = artifact["download_url"] + "?name=" + quote(artifact["filename"])
     return "Hotový soubor: [⬇ " + artifact["filename"] + "](" + download_url + ")"
 
