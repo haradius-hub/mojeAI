@@ -5,7 +5,6 @@ let vybraneSoubory = [];
 let aktivniKonverzaceId = null;
 let aktivniRequestId = null;
 let probihaOdesilaniDotazu = false;
-let posledniOdpovedProExport = '';
 let aktualniZpravy = [];
 
 function zobrazToast(zprava, error = false) {
@@ -693,9 +692,6 @@ async function poslatDotaz(options = {}) {
         // I při chybě ukládání odpovědi může být uživatelská zpráva už uložena.
         // Zachováme proto ID konverzace i pro případné pokračování.
         if (data.conversation_id) aktivniKonverzaceId = data.conversation_id;
-        if (typeof data.odpoved === 'string' && data.status !== 'failed') {
-            posledniOdpovedProExport = data.odpoved;
-        }
         if (!res.ok) {
             throw new Error(data.odpoved || `Server vrátil chybu HTTP ${res.status}`);
         }
@@ -795,7 +791,6 @@ function prepniPanel(panel) {
 function novyChat() {
     aktivniKonverzaceId = null;
     aktualniZpravy = [];
-    posledniOdpovedProExport = '';
     document.getElementById("messages").innerHTML =
         '<div class="message assistant">👋 Ahoj! Zeptej se mě na cokoli. Mám přístup k tvé paměti a připojeným složkám.<span class="time">Právě teď</span></div>';
     document.getElementById("statusText").textContent = "✅ Nová konverzace";
@@ -1102,12 +1097,6 @@ async function otevriKonverzaci(conversationId) {
         aktualniZpravy = data.messages || [];
         const messages = document.getElementById("messages");
         messages.replaceChildren();
-        const assistantMessages = (data.messages || []).filter(message =>
-            message.role === "assistant" && message.status !== "failed" && message.status !== "interrupted"
-        );
-        posledniOdpovedProExport = assistantMessages.length
-            ? (assistantMessages[assistantMessages.length - 1].content || "") : "";
-
         let poradiOdpovedi = 0;
         (data.messages || []).forEach(message => {
             const wrapper = document.createElement("div");
