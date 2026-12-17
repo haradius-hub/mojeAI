@@ -248,6 +248,7 @@ Podrobný návrh: [docs/DATOVY_MODEL.md](docs/DATOVY_MODEL.md). Návrh zatím ne
 - [x] Upozornit, když je část historie nebo příloh vynechána.
 - [x] Přidat serverovou tvorbu HTML, MD, TXT, JSON, PY, JS, CSS, CSV, DOCX, ODT, ODS, ODP, PDF, RTF, XLSX a PPTX.
 - [x] Při výslovném požadavku automaticky uložit vygenerovaný soubor a zobrazit odkaz místo dlouhého zdrojového kódu.
+- [x] Připojit vygenerovaný soubor k odpovědi jako trvalou přílohu pro navazující kontext.
 - [x] Přidat export jednotlivé odpovědi asistenta (nejen poslední) ve zvoleném formátu.
 - [x] Přidat export celé konverzace ve zvoleném formátu.
 - [x] Přidat testy pro omezení kontextu, bezpečnost endpointu a vytváření souborů.
