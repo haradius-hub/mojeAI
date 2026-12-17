@@ -6,6 +6,7 @@ let aktivniKonverzaceId = null;
 let aktivniRequestId = null;
 let probihaOdesilaniDotazu = false;
 let posledniOdpovedProExport = '';
+let aktualniZpravy = [];
 
 function zobrazToast(zprava, error = false) {
     const toast = document.getElementById('toast');
@@ -727,48 +728,56 @@ async function poslatDotaz(options = {}) {
 
 
 
-async function vytvorSouborZOdpovedi() {
-    const content = posledniOdpovedProExport;
-    if (!content || !content.trim()) {
-        zobrazToast('Nejprve musí být v aktuální konverzaci odpověď asistenta.', true);
-        return;
-    }
-    const button = document.getElementById('createArtifactButton');
-    const format = document.getElementById('artifactFormat').value;
-    button.disabled = true;
-    const originalText = button.textContent;
-    button.textContent = '⏳ Vytvářím…';
+async function exportujObsah(content, format, filename, targetContainer, button = null) {
+    if (!content || !content.trim()) { zobrazToast("Není co exportovat.", true); return; }
+    const originalText = button ? button.textContent : "";
+    if (button) { button.disabled = true; button.textContent = "⏳ Exportuji…"; }
     try {
-        const res = await fetch('/api/artifacts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ content, format })
+        const res = await fetch("/api/artifacts", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ content, format, filename })
         });
         const data = await res.json();
-        if (!res.ok || data.status !== 'ok') {
-            throw new Error(data.message || 'HTTP ' + res.status);
+        if (!res.ok || data.status !== "ok") throw new Error(data.message || "HTTP " + res.status);
+        const link = document.createElement("a");
+        link.href = data.download_url + "?name=" + encodeURIComponent(data.filename);
+        link.download = data.filename; link.className = "message-attachment";
+        link.textContent = "⬇ " + data.filename;
+        if (targetContainer) targetContainer.appendChild(link);
+        else {
+            const notice = document.createElement("div");
+            notice.className = "message assistant artifact-notice";
+            notice.append("Soubor vytvořen: ", link);
+            document.getElementById("messages").appendChild(notice);
         }
-        const link = document.createElement('a');
-        link.href = data.download_url + '?name=' + encodeURIComponent(data.filename);
-        link.download = data.filename;
-        link.className = 'message-attachment';
-        link.textContent = '⬇ ' + data.filename;
-        const notice = document.createElement('div');
-        notice.className = 'message assistant';
-        notice.append('Soubor vytvořen: ', link);
-        const messages = document.getElementById('messages');
-        messages.appendChild(notice);
-        messages.scrollTop = messages.scrollHeight;
-        link.click();
-        zobrazToast('✅ Soubor vytvořen: ' + data.filename);
+        link.click(); zobrazToast("✅ Soubor vytvořen: " + data.filename);
     } catch (error) {
-        zobrazToast('❌ Soubor se nepodařilo vytvořit: ' + error.message, true);
+        zobrazToast("❌ Soubor se nepodařilo vytvořit: " + error.message, true);
     } finally {
-        button.disabled = false;
-        button.textContent = originalText;
+        if (button) { button.disabled = false; button.textContent = originalText; }
     }
 }
 
+async function exportujOdpoved(message, index, button) {
+    const format = document.getElementById("artifactFormat").value;
+    await exportujObsah(message.content || "", format, "odpoved-" + (index + 1), button.parentElement, button);
+}
+
+async function exportujCeleVlakno() {
+    if (!aktivniKonverzaceId || !aktualniZpravy.length) {
+        zobrazToast("Nejprve otevři konverzaci, kterou chceš exportovat.", true); return;
+    }
+    const content = aktualniZpravy.map(message => {
+        const role = message.role === "user" ? "Uživatel" : "Asistent";
+        const attachments = (message.attachments || []).map(item => "[Příloha: " + item.original_name + "]").join("\n");
+        const timestamp = message.created_at ? " (" + message.created_at + ")" : "";
+        return "## " + role + timestamp + "\n\n" + (message.content || "") +
+            (attachments ? "\n\n" + attachments : "");
+    }).join("\n\n---\n\n");
+    const format = document.getElementById("artifactFormat").value;
+    await exportujObsah(content, format, "konverzace", document.getElementById("messages"),
+        document.getElementById("createArtifactButton"));
+}
 // ====== SPRÁVA HISTORIE KONVERZACÍ ======
 let posledniPanel = "conversations";
 let pretahovanaKonverzace = null;
@@ -785,6 +794,7 @@ function prepniPanel(panel) {
 
 function novyChat() {
     aktivniKonverzaceId = null;
+    aktualniZpravy = [];
     posledniOdpovedProExport = '';
     document.getElementById("messages").innerHTML =
         '<div class="message assistant">👋 Ahoj! Zeptej se mě na cokoli. Mám přístup k tvé paměti a připojeným složkám.<span class="time">Právě teď</span></div>';
@@ -1067,6 +1077,9 @@ async function opakujPozadavek(conversationId, userMessageId) {
         document.getElementById("statusText").textContent =
             data.status === "interrupted" ? "⏹ Požadavek přerušen" :
             (data.status === "failed" ? "❌ Opakování selhalo" : "✅ Opakování dokončeno");
+        if (data.status === "failed") zobrazToast(data.odpoved || "Opakované generování selhalo.", true);
+        else if (data.status === "interrupted") zobrazToast("Opakovaný požadavek byl přerušen.", true);
+        else zobrazToast("Odpověď byla znovu vygenerována.");
         nactiPamet();
     } catch (error) {
         zobrazToast("Požadavek se nepodařilo zopakovat: " + error.message, true);
@@ -1086,6 +1099,7 @@ async function otevriKonverzaci(conversationId) {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "HTTP " + res.status);
         aktivniKonverzaceId = data.id;
+        aktualniZpravy = data.messages || [];
         const messages = document.getElementById("messages");
         messages.replaceChildren();
         const assistantMessages = (data.messages || []).filter(message =>
@@ -1124,15 +1138,26 @@ async function otevriKonverzaci(conversationId) {
                 branch.textContent = "⑂ Vytvořit novou větev";
                 branch.addEventListener("click", () => vytvorNovouVetev(message));
                 wrapper.appendChild(branch);
-            } else if (message.role === "assistant" && (message.status === "failed" || message.status === "interrupted")) {
-                const retry = document.createElement("button");
-                retry.type = "button";
-                retry.className = "message-action retry";
-                retry.textContent = "↻ Opakovat požadavek";
-                retry.addEventListener("click", () => opakujPozadavek(
-                    conversationId, message.parent_message_id
-                ));
-                wrapper.appendChild(retry);
+            } else if (message.role === "assistant") {
+                if (message.parent_message_id) {
+                    const retry = document.createElement("button");
+                    retry.type = "button";
+                    retry.className = "message-action retry";
+                    retry.textContent = (message.status === "failed" || message.status === "interrupted")
+                        ? "↻ Opakovat požadavek" : "↻ Znovu vygenerovat";
+                    retry.addEventListener("click", () => opakujPozadavek(
+                        conversationId, message.parent_message_id
+                    ));
+                    wrapper.appendChild(retry);
+                }
+                const exportButton = document.createElement("button");
+                exportButton.type = "button";
+                exportButton.className = "message-action";
+                exportButton.textContent = "⬇ Exportovat odpověď";
+                exportButton.addEventListener("click", () =>
+                    exportujOdpoved(message, (data.messages || []).indexOf(message), exportButton)
+                );
+                wrapper.appendChild(exportButton);
             }
             if (message.role === "assistant") {
                 const branch = document.createElement("button");
