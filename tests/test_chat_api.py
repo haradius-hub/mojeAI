@@ -720,17 +720,36 @@ class ChatApiHistoryTests(unittest.TestCase):
         fence = chr(96) * 3
         model_answer = fence + "html filename=kalkulacka.html\n" + html_source + "\n" + fence
         with patch.object(
-            chat_route, "_run_provider_request", return_value=(model_answer, False)
-        ):
+            chat_route, "_run_provider_request",
+            side_effect=[(model_answer, False), ("Mohu kalkulačku upravit.", False)],
+        ) as run_request:
             response = self.client.post(
                 "/api/chat",
                 json={"dotaz": "Vytvoř mi HTML kalkulačku.", "model": "gemini"},
             )
-        self.assertEqual(response.status_code, 200, response.get_json())
-        answer = response.get_json()["odpoved"]
-        self.assertIn("kalkulacka.html", answer)
-        self.assertIn("/api/artifacts/", answer)
-        self.assertNotIn("<!doctype html>", answer)
+            self.assertEqual(response.status_code, 200, response.get_json())
+            answer = response.get_json()["odpoved"]
+            self.assertIn("kalkulacka.html", answer)
+            self.assertIn("/api/artifacts/", answer)
+            self.assertNotIn("<!doctype html>", answer)
+            conversation = chat_route.conversation_manager.get_conversation(
+                response.get_json()["conversation_id"]
+            )
+            self.assertEqual(
+                conversation["messages"][1]["attachments"][0]["original_name"],
+                "kalkulacka.html",
+            )
+            followup = self.client.post(
+                "/api/chat",
+                json={
+                    "dotaz": "Přidej do kalkulačky další výpočet.",
+                    "model": "gemini",
+                    "conversation_id": response.get_json()["conversation_id"],
+                },
+            )
+        self.assertEqual(followup.status_code, 200, followup.get_json())
+        followup_prompt = run_request.call_args_list[1].args[0]
+        self.assertIn("<h1>Kalkulačka</h1>", followup_prompt)
         artifact_dir = os.path.join(chat_route.Config.DATA_DIR, "artifacts")
         files = [name for name in os.listdir(artifact_dir) if name.endswith(".html")]
         self.assertEqual(len(files), 1)
@@ -772,6 +791,11 @@ class ChatApiHistoryTests(unittest.TestCase):
         self.assertEqual(retry.status_code, 200, retry.get_json())
         self.assertIn("nova-kalkulacka.html", retry.get_json()["odpoved"])
         self.assertNotIn("<!doctype html>", retry.get_json()["odpoved"])
+        conversation = chat_route.conversation_manager.get_conversation(data["conversation_id"])
+        self.assertEqual(
+            conversation["messages"][-1]["attachments"][0]["original_name"],
+            "nova-kalkulacka.html",
+        )
 
 
 if __name__ == "__main__":
