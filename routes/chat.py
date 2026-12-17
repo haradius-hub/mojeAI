@@ -55,7 +55,7 @@ def _is_explicit_file_request(prompt):
 def _create_requested_artifact(prompt, answer):
     """Convert an explicit file request into a managed downloadable artifact."""
     if not _is_explicit_file_request(prompt) or not isinstance(answer, str):
-        return answer
+        return answer, None
     pattern = re.compile(
         r"\s*(\x60{3,})(html|htm|python|py|javascript|js|css|json|csv)"
         r"(?:\s+filename=([^\s]+))?\s*\r?\n([\s\S]*?)\r?\n\1\s*",
@@ -85,7 +85,7 @@ def _create_requested_artifact(prompt, answer):
         content = answer
         filename = None
     else:
-        return answer
+        return answer, None
     if not filename:
         filename = (
             "kalkulacka" if re.search(r"kalkulačk|kalkulack", prompt, re.IGNORECASE)
@@ -98,10 +98,31 @@ def _create_requested_artifact(prompt, answer):
         print(f"[VAROVANI] Automatické vytvoření souboru selhalo: {type(exc).__name__}: {exc}")
         return (
             f"Soubor se nepodařilo automaticky vytvořit: {exc}. "
-            "Zdrojový kód ponechávám níže.\n\n" + answer
+            "Zdrojový kód ponechávám níže.\n\n" + answer,
+            None,
         )
     download_url = artifact["download_url"] + "?name=" + quote(artifact["filename"])
-    return "Hotový soubor: [⬇ " + artifact["filename"] + "](" + download_url + ")"
+    link_answer = "Hotový soubor: [⬇ " + artifact["filename"] + "](" + download_url + ")"
+    return link_answer, artifact
+
+
+def _attach_generated_artifact(message, artifact):
+    """Attach the generated file to its assistant message for later context reuse."""
+    if not artifact:
+        return
+    try:
+        path = os.path.realpath(os.path.join(Config.DATA_DIR, artifact["storage_path"]))
+        root = os.path.realpath(Config.DATA_DIR)
+        if os.path.commonpath([root, path]) != root or not os.path.isfile(path):
+            raise OSError("Vygenerovaný soubor není v očekávaném úložišti.")
+        with open(path, "rb") as file:
+            digest = hashlib.sha256(file.read()).hexdigest()
+        conversation_manager.add_attachment(
+            message["id"], artifact["filename"], artifact["storage_path"],
+            artifact["mime_type"], artifact["size_bytes"], digest
+        )
+    except Exception as exc:
+        print(f"[VAROVANI] Soubor {artifact.get('filename', '')} se nepodařilo připojit k historii: {exc}")
 
 _provider_processes = {}
 _cancelled_provider_requests = set()
