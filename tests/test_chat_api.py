@@ -715,5 +715,64 @@ class ChatApiHistoryTests(unittest.TestCase):
         self.assertIn("Aktuální výsledek", run_request.call_args_list[1].args[0])
 
 
+    def test_explicit_html_file_request_returns_download_link_not_source_code(self):
+        html_source = "<!doctype html><html lang=\"cs\"><head><meta charset=\"utf-8\"><title>Kalkulačka</title></head><body><h1>Kalkulačka</h1></body></html>"
+        fence = chr(96) * 3
+        model_answer = fence + "html filename=kalkulacka.html\n" + html_source + "\n" + fence
+        with patch.object(
+            chat_route, "_run_provider_request", return_value=(model_answer, False)
+        ):
+            response = self.client.post(
+                "/api/chat",
+                json={"dotaz": "Vytvoř mi HTML kalkulačku.", "model": "gemini"},
+            )
+        self.assertEqual(response.status_code, 200, response.get_json())
+        answer = response.get_json()["odpoved"]
+        self.assertIn("kalkulacka.html", answer)
+        self.assertIn("/api/artifacts/", answer)
+        self.assertNotIn("<!doctype html>", answer)
+        artifact_dir = os.path.join(chat_route.Config.DATA_DIR, "artifacts")
+        files = [name for name in os.listdir(artifact_dir) if name.endswith(".html")]
+        self.assertEqual(len(files), 1)
+        with open(os.path.join(artifact_dir, files[0]), encoding="utf-8") as file:
+            self.assertEqual(file.read(), html_source)
+
+    def test_code_example_in_explanation_is_not_automatically_saved_as_artifact(self):
+        fence = chr(96) * 3
+        code_example = fence + "html\n<div>Ukázka</div>\n" + fence
+        with patch.object(
+            chat_route, "_run_provider_request", return_value=(code_example, False)
+        ):
+            response = self.client.post(
+                "/api/chat",
+                json={"dotaz": "Vysvětli mi tento HTML kód.", "model": "gemini"},
+            )
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["odpoved"], code_example)
+        artifact_dir = os.path.join(chat_route.Config.DATA_DIR, "artifacts")
+        self.assertFalse(os.path.exists(artifact_dir))
+
+    def test_retry_converts_requested_html_file_to_download_link(self):
+        html_source = "<!doctype html><html><body>Nová kalkulačka</body></html>"
+        fence = chr(96) * 3
+        model_answer = fence + "html filename=nova-kalkulacka.html\n" + html_source + "\n" + fence
+        with patch.object(
+            chat_route, "_run_provider_request",
+            side_effect=[("Původní odpověď", False), (model_answer, False)],
+        ):
+            first = self.client.post(
+                "/api/chat",
+                json={"dotaz": "Vytvoř HTML kalkulačku.", "model": "gemini"},
+            )
+            data = first.get_json()
+            retry = self.client.post(
+                "/api/conversations/" + data["conversation_id"] +
+                "/messages/" + data["user_message_id"] + "/retry"
+            )
+        self.assertEqual(retry.status_code, 200, retry.get_json())
+        self.assertIn("nova-kalkulacka.html", retry.get_json()["odpoved"])
+        self.assertNotIn("<!doctype html>", retry.get_json()["odpoved"])
+
+
 if __name__ == "__main__":
     unittest.main()
