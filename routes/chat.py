@@ -691,36 +691,30 @@ def cancel_chat_request():
 
 @chat_bp.route("/api/conversations/<conversation_id>/messages/<message_id>/retry", methods=["POST"])
 def retry_message(conversation_id, message_id):
-    """Retry a saved user message without duplicating it or losing its attachments."""
+    """Regenerate an assistant response from its original saved user message."""
     try:
         user_message = conversation_manager.get_message(message_id)
         if user_message.get("conversation_id") != conversation_id or user_message.get("role") != "user":
             return jsonify({"error": "Opakovat lze pouze uživatelskou zprávu z této konverzace."}), 400
+
         config = Config.nacti()
         model_id = user_message.get("model")
         if not isinstance(model_id, str) or not model_id:
             return jsonify({"error": "U původní zprávy není uložen model."}), 400
+
         try:
             metadata = json.loads(user_message.get("usage_json") or "{}")
         except (TypeError, ValueError):
             metadata = {}
-        force_search = bool(metadata.get("force_search", False))
+        force_search = metadata.get("force_search", False) is True
+
+        history_limit = int(config.get("max_history_messages", MAX_HISTORY_MESSAGES))
+        history_limit = min(50, max(1, history_limit))
         history = conversation_manager.get_message_chain(
             conversation_id, user_message.get("parent_message_id"),
-            limit=MAX_HISTORY_MESSAGES
+            limit=history_limit
         )
-        history_info = _build_history_context(history)
-        attachment_parts = []
-        for attachment in user_message.get("attachments", []):
-            extracted = _saved_attachment_text(attachment)
-            if extracted:
-                attachment_parts.append(
-                    f"[Původně přiložený soubor: {attachment.get('original_name', 'soubor')}]\n{extracted}"
-                )
-        soubor_info = (
-            "\nOBSAH NAHRANÉHO SOUBORU:\n" + "\n\n".join(attachment_parts) + "\n"
-            if attachment_parts else ""
-        )
+
         internet_info = ""
         if force_search:
             vysledky = hledej_na_internetu(user_message["content"])
@@ -728,11 +722,71 @@ def retry_message(conversation_id, message_id):
                 "\nDŮLEŽITÉ: Níže jsou výsledky vyhledávání na internetu. POUŽIJ JE ve své odpovědi.\n"
                 "VÝSLEDKY Z INTERNETU:\n" + vysledky + "\n"
             )
+
         vzpominky = memory_manager.hledej(
             user_message["content"], pocet=config.get("max_vzpominek", 5)
         )
         kontext = "\n".join(vzpominky) if vzpominky else "Zadne relevantni vzpominky."
-        prompt = f"""{config.get('system_prompt')}
+
+        attachment_parts = []
+        for attachment in user_message.get("attachments", []):
+            extracted = _saved_attachment_text(attachment)
+            if extracted:
+                attachment_parts.append(
+                    f"[Původně přiložený soubor: {attachment.get('original_name', 'soubor')}]\n{extracted}"
+                )
+        text_ze_souboru = "\n\n".join(attachment_parts)
+
+        # Keep retry context budgeting aligned with the normal /api/chat path.
+        try:
+            if model_id.startswith(("ollama/", "lokalni_")):
+                context_tokens = max(512, int(config.get("n_ctx", 2048)))
+            else:
+                context_tokens = max(4096, int(config.get("cloud_context_tokens", 32768)))
+            response_reserve = max(256, int(config.get("response_reserve_tokens", 4096)))
+            if model_id.startswith(("ollama/", "lokalni_")):
+                response_reserve = min(response_reserve, max(256, context_tokens // 4))
+            else:
+                response_reserve = min(response_reserve, max(256, context_tokens // 2))
+            input_budget_chars = max(256, (context_tokens - response_reserve) * 3)
+        except (TypeError, ValueError):
+            input_budget_chars = 100000
+
+        dotaz = user_message["content"]
+        system_prompt = config.get("system_prompt", "")
+        base_required_chars = (
+            len(system_prompt) + len(kontext) + len(internet_info) + len(dotaz) + 1500
+        )
+        if base_required_chars > input_budget_chars:
+            return jsonify({
+                "error": (
+                    "Původní dotaz a základní instrukce jsou příliš dlouhé pro kontext "
+                    "zvoleného modelu. Zvyš kontextové okno nebo uprav nastavení."
+                )
+            }), 413
+
+        attachment_budget = min(
+            int(config.get("max_attachment_context_chars", 30000)),
+            max(0, (input_budget_chars - base_required_chars) // 2)
+        )
+        if len(text_ze_souboru) > attachment_budget:
+            text_ze_souboru = (
+                text_ze_souboru[:attachment_budget]
+                + "\n[Obsah příloh byl zkrácen podle nastaveného rozpočtu kontextu. "
+                  "Původní soubory zůstávají uložené.]"
+            )
+
+        fixed_context_chars = base_required_chars + len(text_ze_souboru)
+        history_budget = min(
+            int(config.get("max_history_chars", MAX_HISTORY_CHARS)),
+            max(0, input_budget_chars - fixed_context_chars)
+        )
+        history_info = _build_history_context(history, history_budget, history_limit)
+        attachment_info = (
+            "\nOBSAH NAHRANÉHO SOUBORU:\n" + text_ze_souboru + "\n"
+            if text_ze_souboru else ""
+        )
+        prompt = f"""{system_prompt}
 {ARTIFACT_OUTPUT_INSTRUCTIONS}
 Aktualni datum a cas: {datetime.now().strftime("%d.%m.%Y %H:%M")}
 PAMET:
@@ -740,9 +794,10 @@ PAMET:
 {internet_info}
 PŘEDCHOZÍ PRŮBĚH KONVERZACE:
 {history_info}
-{soubor_info}
-OTAZKA: {user_message["content"]}
+{attachment_info}
+OTAZKA: {dotaz}
 ODPOVED:"""
+
         provider = user_message.get("provider") or (
             "ollama" if model_id.startswith("ollama/")
             else "local" if model_id.startswith("lokalni_")
@@ -754,6 +809,7 @@ ODPOVED:"""
             not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 128
         ):
             return jsonify({"error": "Neplatné ID požadavku."}), 400
+
         started = datetime.now()
         try:
             answer, interrupted = _run_provider_request(prompt, model_id, request_id)
@@ -767,6 +823,7 @@ ODPOVED:"""
             answer = f"❌ Chyba při generování odpovědi ({type(exc).__name__})."
             status = "failed"
             error_code = type(exc).__name__[:200]
+
         assistant_message = conversation_manager.add_message(
             conversation_id, "assistant", answer,
             parent_message_id=user_message["id"], provider=provider,
