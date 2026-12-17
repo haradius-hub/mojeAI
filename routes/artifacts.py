@@ -41,11 +41,15 @@ def _unwrap_code_fence(content, fmt=None):
         "js": {"javascript", "js"}, "css": {"css"},
         "json": {"json"}, "csv": {"csv"},
     }
-    pattern = re.compile(r"(?m)^ {0,3}(\x60{3,})([a-zA-Z0-9_+-]*)\s*\n([\s\S]*?)\n\1\s*$", re.I)
+    pattern = re.compile(
+        r"(?m)^ {0,3}(\x60{3,})([^\r\n]*)\r?\n([\s\S]*?)\r?\n\1\s*$",
+        re.I
+    )
     blocks = pattern.findall(content)
     if fmt in aliases:
-        for _fence, language, code in blocks:
-            if language.lower() in aliases[fmt]:
+        for _fence, info, code in blocks:
+            language = info.strip().split(None, 1)[0].lower() if info.strip() else ""
+            if language in aliases[fmt]:
                 return code
     if blocks and content.lstrip().startswith(chr(96) * 3):
         return blocks[0][2]
