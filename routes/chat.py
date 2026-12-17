@@ -5,6 +5,7 @@ from core.memory import memory_manager
 from core.providers import Providers
 from core.conversations import conversation_manager, ConversationError
 from core.file_processing import extract_document_text
+from routes.artifacts import ArtifactError, create_artifact_file
 from datetime import datetime
 import multiprocessing
 import threading
@@ -15,16 +16,63 @@ import shutil
 import tempfile
 from werkzeug.utils import secure_filename
 import json
+import re
+from urllib.parse import quote
 import hashlib
 import uuid
 from ddgs import DDGS
 
 chat_bp = Blueprint('chat', __name__)
 
-ARTIFACT_OUTPUT_INSTRUCTIONS = """Pokud uživatel výslovně požádá o hotový soubor, připrav kompletní obsah tak, aby jej MojeAI mohla převést na skutečný soubor ke stažení.
-Pro HTML, Python, JavaScript, CSS, JSON a CSV vrať pouze jeden úplný odpovídající kódový blok s jazykovým označením (html, python, javascript, css, json nebo csv), bez úvodního a závěrečného komentáře.
+ARTIFACT_OUTPUT_INSTRUCTIONS = """Pokud uživatel výslovně požádá o hotový soubor, připrav kompletní obsah pro vytvoření skutečného souboru ke stažení.
+Pro HTML, Python, JavaScript, CSS, JSON a CSV vrať pouze jeden úplný kódový blok. Do označení bloku přidej i název souboru bez mezer, například jazyk html a filename=kalkulacka.html. Nepřidávej úvodní ani závěrečný komentář.
 Pro DOCX, ODT, ODS, ODP, PDF, RTF a Markdown připrav kompletní finální obsah dokumentu; používej přehledné nadpisy, odstavce a seznamy, bez vysvětlování mimo samotný dokument.
 Nevydávej neúplnou ukázku za hotové řešení. Pokud chybí důležité zadání, nejprve se doptáš."""
+
+_AUTO_ARTIFACT_LANGUAGES = {
+    "html": "html", "htm": "html",
+    "python": "py", "py": "py",
+    "javascript": "js", "js": "js",
+    "css": "css", "json": "json", "csv": "csv",
+}
+
+def _is_explicit_file_request(prompt):
+    """Avoid converting ordinary code examples into files."""
+    text = (prompt or "").lower()
+    asks_to_create = re.search(
+        r"\b(vytvoř|vytvor|vygeneruj|napiš|napis|naprogramuj|udělej|udelej|"
+        r"připrav|priprav|create|generate|build|write)\b", text
+    )
+    names_file = re.search(
+        r"\b(soubor\w*|html|kalkulačk\w*|kalkulack\w*|stránk\w*|"
+        r"strank\w*|aplikac\w*|skript\w*|program\w*|web)\b", text
+    )
+    return bool(asks_to_create and names_file)
+
+def _create_requested_artifact(prompt, answer):
+    """Convert one explicit, complete code-file response into a managed download."""
+    if not _is_explicit_file_request(prompt) or not isinstance(answer, str):
+        return answer
+    pattern = re.compile(
+        r"\s*(\x60{3,})(html|htm|python|py|javascript|js|css|json|csv)"
+        r"(?:\s+filename=([^\s]+))?\s*\r?\n([\s\S]*?)\r?\n\1\s*",
+        re.IGNORECASE
+    )
+    match = pattern.fullmatch(answer)
+    if not match:
+        return answer
+    fmt = _AUTO_ARTIFACT_LANGUAGES[match.group(2).lower()]
+    filename = match.group(3)
+    if not filename:
+        filename = "kalkulacka" if re.search(r"kalkulačk|kalkulack", prompt, re.IGNORECASE) else "vystup"
+    try:
+        artifact = create_artifact_file(match.group(4), fmt, filename)
+    except ArtifactError as exc:
+        print(f"[VAROVANI] Automatické vytvoření souboru selhalo: {exc}")
+        return (f"Soubor se nepodařilo automaticky vytvořit: {exc}. "
+                "Zdrojový kód ponechávám níže.\\n\\n" + answer)
+    download_url = artifact["download_url"] + "?name=" + quote(artifact["filename"])
+    return "Hotový soubor: [⬇ " + artifact["filename"] + "](" + download_url + ")"
 
 _provider_processes = {}
 _cancelled_provider_requests = set()
@@ -619,6 +667,8 @@ ODPOVED:"""
         odpoved, interrupted = _run_provider_request(prompt, model_id, request_id)
         if not isinstance(odpoved, str):
             odpoved = str(odpoved)
+        if not odpoved.lstrip().startswith("❌"):
+            odpoved = _create_requested_artifact(dotaz, odpoved)
         failed = odpoved.lstrip().startswith("❌")
         status = "interrupted" if interrupted else ("failed" if failed else "completed")
         error_code = "user_cancelled" if interrupted else ("provider_error" if failed else None)
@@ -822,6 +872,8 @@ ODPOVED:"""
             answer, interrupted = _run_provider_request(prompt, model_id, request_id)
             if not isinstance(answer, str):
                 answer = str(answer)
+            if not answer.lstrip().startswith("❌"):
+                answer = _create_requested_artifact(user_message["content"], answer)
             failed = answer.lstrip().startswith("❌")
             status = "interrupted" if interrupted else ("failed" if failed else "completed")
             error_code = "user_cancelled" if interrupted else ("provider_error" if failed else None)
