@@ -94,8 +94,8 @@ def _create_requested_artifact(prompt, answer):
         )
     try:
         artifact = create_artifact_file(content, fmt, filename)
-    except ArtifactError as exc:
-        print(f"[VAROVANI] Automatické vytvoření souboru selhalo: {exc}")
+    except Exception as exc:
+        print(f"[VAROVANI] Automatické vytvoření souboru selhalo: {type(exc).__name__}: {exc}")
         return (
             f"Soubor se nepodařilo automaticky vytvořit: {exc}. "
             "Zdrojový kód ponechávám níže.\n\n" + answer
