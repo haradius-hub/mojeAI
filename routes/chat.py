@@ -722,7 +722,7 @@ def retry_message(conversation_id, message_id):
         if force_search:
             vysledky = hledej_na_internetu(user_message["content"])
             memory_manager.uloz(
-                f"Internetove vyhledavani: {user_message['content']}\\nVysledek: {vysledky}",
+                f"Internetove vyhledavani: {user_message['content']}\nVysledek: {vysledky}",
                 zdroj="internet"
             )
             internet_info = (
