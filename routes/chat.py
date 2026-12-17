@@ -788,7 +788,19 @@ def retry_message(conversation_id, message_id):
             metadata = json.loads(user_message.get("usage_json") or "{}")
         except (TypeError, ValueError):
             metadata = {}
-        force_search = metadata.get("chce_hledat", metadata.get("force_search", False)) is True
+        if isinstance(metadata.get("chce_hledat"), bool):
+            force_search = metadata["chce_hledat"]
+        else:
+            # Older history rows stored only explicit search requests. For those,
+            # retain the old flag and infer the automatic trigger from current settings.
+            search_terms = (
+                "pocasi", "počasí", "teplota", "novinky", "zpravy", "zprávy",
+                "dnes", "aktualni", "aktuální",
+            )
+            force_search = metadata.get("force_search", False) is True or (
+                config.get("internet", False)
+                and any(term in user_message["content"].lower() for term in search_terms)
+            )
 
         history_limit = int(config.get("max_history_messages", MAX_HISTORY_MESSAGES))
         history_limit = min(50, max(1, history_limit))
