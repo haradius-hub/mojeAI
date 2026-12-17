@@ -713,12 +713,13 @@ ODPOVED:"""
 
     memory_manager.uloz(f"Otazka: {dotaz}", zdroj="dotaz")
     zacatek_generovani = datetime.now()
+    generated_artifact = None
     try:
         odpoved, interrupted = _run_provider_request(prompt, model_id, request_id)
         if not isinstance(odpoved, str):
             odpoved = str(odpoved)
         if not odpoved.lstrip().startswith("❌"):
-            odpoved = _create_requested_artifact(dotaz, odpoved)
+            odpoved, generated_artifact = _create_requested_artifact(dotaz, odpoved)
         failed = odpoved.lstrip().startswith("❌")
         status = "interrupted" if interrupted else ("failed" if failed else "completed")
         error_code = "user_cancelled" if interrupted else ("provider_error" if failed else None)
@@ -736,6 +737,7 @@ ODPOVED:"""
             model=model_id, status=status, error_code=error_code,
             duration_ms=duration_ms
         )
+        _attach_generated_artifact(assistant_message, generated_artifact)
     except Exception as e:
         print(f"[CHYBA] Uložení odpovědi do historie selhalo: {type(e).__name__}: {e}")
         return jsonify({
@@ -930,12 +932,13 @@ ODPOVED:"""
             return jsonify({"error": "Neplatné ID požadavku."}), 400
 
         started = datetime.now()
+        generated_artifact = None
         try:
             answer, interrupted = _run_provider_request(prompt, model_id, request_id)
             if not isinstance(answer, str):
                 answer = str(answer)
             if not answer.lstrip().startswith("❌"):
-                answer = _create_requested_artifact(user_message["content"], answer)
+                answer, generated_artifact = _create_requested_artifact(user_message["content"], answer)
             failed = answer.lstrip().startswith("❌")
             status = "interrupted" if interrupted else ("failed" if failed else "completed")
             error_code = "user_cancelled" if interrupted else ("provider_error" if failed else None)
@@ -951,6 +954,7 @@ ODPOVED:"""
             model=model_id, status=status, error_code=error_code,
             duration_ms=max(0, int((datetime.now() - started).total_seconds() * 1000))
         )
+        _attach_generated_artifact(assistant_message, generated_artifact)
         memory_manager.uloz(f"Odpoved: {answer}", zdroj="odpoved")
         return jsonify({
             "odpoved": answer, "conversation_id": conversation_id,
