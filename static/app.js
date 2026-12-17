@@ -845,7 +845,6 @@ async function smazKonverzaci(conversationId, title) {
 
         if (aktivniKonverzaceId === conversationId) {
             aktivniKonverzaceId = null;
-            posledniOdpovedProExport = '';
             document.getElementById("messages").innerHTML =
                 '<div class="message assistant">👋 Ahoj! Zeptej se mě na cokoli. Mám přístup k tvé paměti a připojeným složkám.<span class="time">Právě teď</span></div>';
             document.getElementById("statusText").textContent = "✅ Chat smazán";
