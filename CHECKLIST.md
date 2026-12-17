@@ -247,8 +247,11 @@ Podrobný návrh: [docs/DATOVY_MODEL.md](docs/DATOVY_MODEL.md). Návrh zatím ne
 - [x] Zachovat úplnou historii a uložené přílohy mimo omezený kontext modelu.
 - [x] Upozornit, když je část historie nebo příloh vynechána.
 - [x] Přidat serverovou tvorbu HTML, MD, TXT, JSON, PY, JS, CSS, CSV, DOCX, ODT, ODS, ODP, PDF, RTF, XLSX a PPTX.
-- [x] Přidat rozhraní pro výběr formátu a stažení poslední odpovědi jako souboru.
+- [x] Přidat export jednotlivé odpovědi asistenta (nejen poslední) ve zvoleném formátu.
+- [x] Přidat export celé konverzace ve zvoleném formátu.
 - [x] Přidat testy pro omezení kontextu, bezpečnost endpointu a vytváření souborů.
+- [x] Sjednotit kontextové rozpočty při opakování požadavku s běžným chatem.
+- [x] Rozšířit testy opakování o původní přílohy, internetové hledání, historii, chybové stavy a opakované pokusy.
 - [x] Doplnit kontrolu ReportLab do Windows portable setupu a odstranit pevné verze Requests z opravného postupu.
 - [ ] Spustit kompletní testy na Windows portable Python.
 - [ ] Prakticky ověřit české znaky v PDF a otevření všech kancelářských formátů v LibreOffice / MS Office.
