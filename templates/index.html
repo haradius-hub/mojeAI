@@ -136,7 +136,7 @@
         <div class="message assistant">👋 Ahoj! Zeptej se mě na cokoli. Mám přístup k tvé paměti a připojeným složkám.<span class="time">Právě teď</span></div>
     </div>
     <div class="artifact-toolbar">
-        <span>📄 Vytvořit soubor z poslední odpovědi:</span>
+        <span>📄 Exportovat celé vlákno:</span>
         <select id="artifactFormat" aria-label="Formát výstupního souboru">
             <option value="html">HTML</option>
             <option value="docx">Word DOCX</option>
@@ -155,7 +155,7 @@
             <option value="pptx">PowerPoint PPTX</option>
             <option value="rtf">RTF</option>
         </select>
-        <button type="button" id="createArtifactButton" onclick="vytvorSouborZOdpovedi()">⬇ Vytvořit a stáhnout</button>
+        <button type="button" id="createArtifactButton" onclick="exportujCeleVlakno()">⬇ Exportovat vlákno</button>
     </div>
     <div class="chat-input">
         <input type="file" id="fileInput" multiple style="display: none;" accept=".pdf,.txt,.md,.py,.csv,.htm,.html,.css,.js,.docx,.xlsx,.pptx,.odt,.ods,.odp">
