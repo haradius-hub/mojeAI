@@ -538,5 +538,154 @@ class ChatApiHistoryTests(unittest.TestCase):
         self.assertEqual(response.status_code, 404)
 
 
+    def test_retry_preserves_original_attachments_search_and_model_without_duplicate_user(self):
+        with patch.object(
+            chat_route, "_run_provider_request",
+            side_effect=[("První odpověď", False), ("Nová odpověď", False)],
+        ) as run_request, patch.object(
+            chat_route, "hledej_na_internetu", return_value="Výsledek vyhledávání"
+        ) as search:
+            first = self.client.post(
+                "/api/chat",
+                data={
+                    "dotaz": "Najdi a vysvětli obsah souboru",
+                    "model": "gemini",
+                    "force_search": "true",
+                    "file": (io.BytesIO(b"Obsah puvodni prilohy"), "poznamky.txt"),
+                },
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(first.status_code, 200, first.get_json())
+            first_data = first.get_json()
+            retried = self.client.post(
+                "/api/conversations/" + first_data["conversation_id"] +
+                "/messages/" + first_data["user_message_id"] + "/retry",
+                json={"request_id": "retry-preserve-data"},
+            )
+
+        self.assertEqual(retried.status_code, 200, retried.get_json())
+        self.assertEqual(retried.get_json()["status"], "completed")
+        retry_call = run_request.call_args_list[1]
+        retry_prompt, retry_model, retry_request_id = retry_call.args
+        self.assertEqual(retry_model, "gemini")
+        self.assertEqual(retry_request_id, "retry-preserve-data")
+        self.assertIn("Obsah puvodni prilohy", retry_prompt)
+        self.assertIn("Výsledek vyhledávání", retry_prompt)
+        self.assertEqual(search.call_count, 2)
+
+        conversation = chat_route.conversation_manager.get_conversation(
+            first_data["conversation_id"]
+        )
+        self.assertEqual(
+            [message["role"] for message in conversation["messages"]],
+            ["user", "assistant", "assistant"],
+        )
+        self.assertEqual(len(conversation["messages"][0]["attachments"]), 1)
+        self.assertEqual(conversation["messages"][0]["content"], "Najdi a vysvětli obsah souboru")
+
+    def test_retry_includes_the_original_parent_branch_context(self):
+        with patch.object(
+            chat_route, "_run_provider_request",
+            side_effect=[("Předchozí odpověď", False), ("Odpověď na pokračování", False),
+                         ("Nově vygenerovaná odpověď", False)],
+        ) as run_request:
+            first = self.client.post(
+                "/api/chat", json={"dotaz": "Předchozí otázka", "model": "gemini"}
+            )
+            cid = first.get_json()["conversation_id"]
+            second = self.client.post(
+                "/api/chat",
+                json={"dotaz": "Navazující otázka", "model": "gemini", "conversation_id": cid},
+            )
+            second_data = second.get_json()
+            retry = self.client.post(
+                "/api/conversations/" + cid + "/messages/" +
+                second_data["user_message_id"] + "/retry"
+            )
+
+        self.assertEqual(retry.status_code, 200, retry.get_json())
+        prompt = run_request.call_args_list[2].args[0]
+        self.assertIn("Předchozí otázka", prompt)
+        self.assertIn("Předchozí odpověď", prompt)
+        self.assertIn("Navazující otázka", prompt)
+        self.assertEqual(run_request.call_args_list[2].args[1], "gemini")
+
+    def test_retry_rejects_assistant_message_as_retry_target(self):
+        with patch.object(chat_route, "_run_provider_request", return_value=("Odpověď", False)):
+            first = self.client.post(
+                "/api/chat", json={"dotaz": "Dotaz", "model": "gemini"}
+            )
+        data = first.get_json()
+        response = self.client.post(
+            "/api/conversations/" + data["conversation_id"] +
+            "/messages/" + data["assistant_message_id"] + "/retry"
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("uživatelskou zprávu", response.get_json()["error"])
+
+    def test_retry_records_provider_failure_and_can_be_retried_again(self):
+        with patch.object(
+            chat_route, "_run_provider_request",
+            side_effect=[
+                ("Původní odpověď", False),
+                RuntimeError("temporary provider failure"),
+                ("Odpověď po další opravě", False),
+            ],
+        ) as run_request:
+            first = self.client.post(
+                "/api/chat", json={"dotaz": "Opakovatelný dotaz", "model": "gemini"}
+            )
+            data = first.get_json()
+            failed_retry = self.client.post(
+                "/api/conversations/" + data["conversation_id"] +
+                "/messages/" + data["user_message_id"] + "/retry"
+            )
+            successful_retry = self.client.post(
+                "/api/conversations/" + data["conversation_id"] +
+                "/messages/" + data["user_message_id"] + "/retry"
+            )
+
+        self.assertEqual(failed_retry.status_code, 200)
+        self.assertEqual(failed_retry.get_json()["status"], "failed")
+        self.assertEqual(successful_retry.status_code, 200)
+        self.assertEqual(successful_retry.get_json()["status"], "completed")
+        conversation = chat_route.conversation_manager.get_conversation(data["conversation_id"])
+        self.assertEqual(
+            [message["role"] for message in conversation["messages"]],
+            ["user", "assistant", "assistant", "assistant"],
+        )
+        self.assertEqual(conversation["messages"][-2]["status"], "failed")
+        self.assertEqual(conversation["messages"][-1]["content"], "Odpověď po další opravě")
+        self.assertEqual(run_request.call_count, 3)
+
+    def test_retry_uses_configured_history_limits(self):
+        with patch.object(
+            chat_route, "_run_provider_request",
+            side_effect=[("Předchozí odpověď", False), ("Nová odpověď", False)],
+        ) as run_request, patch.object(
+            chat_route.Config, "nacti",
+            return_value={
+                "internet": False, "max_vzpominek": 5,
+                "system_prompt": "Testovací systémový prompt",
+                "max_history_messages": 2, "max_history_chars": 1800,
+                "max_attachment_context_chars": 2500,
+                "cloud_context_tokens": 8192, "response_reserve_tokens": 1024,
+            },
+        ):
+            first = self.client.post(
+                "/api/chat", json={"dotaz": "Historický dotaz", "model": "gemini"}
+            )
+            data = first.get_json()
+            retry = self.client.post(
+                "/api/conversations/" + data["conversation_id"] +
+                "/messages/" + data["user_message_id"] + "/retry"
+            )
+
+        self.assertEqual(retry.status_code, 200, retry.get_json())
+        prompt = run_request.call_args_list[1].args[0]
+        self.assertIn("Historický dotaz", prompt)
+        self.assertIn("PŘEDCHOZÍ PRŮBĚH KONVERZACE", prompt)
+
+
 if __name__ == "__main__":
     unittest.main()
