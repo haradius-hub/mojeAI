@@ -687,5 +687,33 @@ class ChatApiHistoryTests(unittest.TestCase):
         self.assertIn("PŘEDCHOZÍ PRŮBĚH KONVERZACE", prompt)
 
 
+    def test_retry_repeats_automatic_web_search_triggered_by_settings(self):
+        with patch.object(
+            chat_route, "_run_provider_request",
+            side_effect=[("První odpověď", False), ("Opakovaná odpověď", False)],
+        ) as run_request, patch.object(
+            chat_route, "hledej_na_internetu", return_value="Aktuální výsledek"
+        ) as search, patch.object(
+            chat_route.Config, "nacti",
+            return_value={
+                "internet": True, "max_vzpominek": 5,
+                "system_prompt": "Testovací systémový prompt",
+            },
+        ):
+            first = self.client.post(
+                "/api/chat", json={"dotaz": "Jaké jsou dnešní novinky?", "model": "gemini"}
+            )
+            data = first.get_json()
+            retry = self.client.post(
+                "/api/conversations/" + data["conversation_id"] +
+                "/messages/" + data["user_message_id"] + "/retry"
+            )
+
+        self.assertEqual(first.status_code, 200, first.get_json())
+        self.assertEqual(retry.status_code, 200, retry.get_json())
+        self.assertEqual(search.call_count, 2)
+        self.assertIn("Aktuální výsledek", run_request.call_args_list[1].args[0])
+
+
 if __name__ == "__main__":
     unittest.main()
