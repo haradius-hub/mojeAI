@@ -313,7 +313,7 @@ def create_artifact():
         )
     except ArtifactError as exc:
         return jsonify({"status": "error", "message": str(exc)}), exc.status_code
-    return jsonify(result)
+    return jsonify({key: value for key, value in result.items() if key != "storage_path"})
 
 @artifacts_bp.route("/api/artifacts/<artifact_id>", methods=["GET"])
 def download_artifact(artifact_id):
