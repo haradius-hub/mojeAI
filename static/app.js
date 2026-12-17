@@ -1105,6 +1105,9 @@ async function otevriKonverzaci(conversationId) {
             wrapper.appendChild(body);
 
             (message.attachments || []).forEach(attachment => {
+                // Generated assistant files already have a Markdown download link in the answer.
+                if (message.role === "assistant" &&
+                    (message.content || "").includes(attachment.original_name)) return;
                 const link = document.createElement("a");
                 link.className = "message-attachment";
                 link.href = "/api/attachments/" + encodeURIComponent(attachment.id);
