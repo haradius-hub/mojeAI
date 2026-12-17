@@ -295,6 +295,7 @@ def create_artifact_file(content, fmt, requested_name="mojeai-vystup"):
         "artifact_id": artifact_id,
         "filename": base + extension,
         "download_url": f"/api/artifacts/{artifact_id}",
+        "storage_path": f"artifacts/{artifact_id}{extension}",
         "mime_type": mime_type,
         "size_bytes": os.path.getsize(path),
         "created_at": datetime.now().isoformat(timespec="seconds"),
