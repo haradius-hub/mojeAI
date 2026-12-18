@@ -40,7 +40,7 @@ def _is_explicit_file_request(prompt):
     """Avoid converting ordinary code examples into files."""
     text = (prompt or "").lower()
     asks_to_create = re.search(
-        r"\b(vytvoř|vytvor|vytvořit|vytvorit|vygeneruj|napiš|napis|napsat|naprogramuj|udělej|udelej|udělat|udelat|chci|potřebuji|potrebuji|připrav|priprav|create|generate|build|write)\b",
+        r"\b(vytvoř|vytvor|vytvořit|vytvorit|vygeneruj|napiš|napis|napsat|naprogramuj|udělej|udelej|udělat|udelat|dej|dát|dat|ulož|uloz|stáhni|stahni|chci|potřebuji|potrebuji|připrav|priprav|exportuj|download|create|generate|build|write)\b|\bke\s+stažení\b|\bke\s+stazeni\b",
         text
     )
     names_file = re.search(
