@@ -852,7 +852,7 @@ class ChatApiHistoryTests(unittest.TestCase):
         )
 
     def test_generic_download_request_supports_context_selected_markdown(self):
-        markdown = "# Dokumentace projektu\\n\\n## Instalace\\nPostup instalace."
+        markdown = "# Dokumentace projektu\n\n## Instalace\nPostup instalace."
         metadata = "<!-- MOJEAI_ARTIFACT format=md filename=dokumentace.md -->"
         with patch.object(
             chat_route, "_run_provider_request",
