@@ -51,7 +51,8 @@ def _is_explicit_file_request(prompt):
         r"strank\w*|aplikac\w*|skript\w*|program\w*|web|word|excel|powerpoint)\b",
         text
     )
-    return bool(asks_to_create and names_file)
+    download_phrase = re.search(r"\\bke\\s+stažení\\b|\\bke\\s+stazeni\\b", text)
+    return bool(asks_to_create and (names_file or download_phrase))
 
 
 def _create_requested_artifact(prompt, answer, history=""):
