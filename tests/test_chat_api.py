@@ -826,7 +826,7 @@ class ChatApiHistoryTests(unittest.TestCase):
         html_source = "<!doctype html><html><body><button>Vypočítat</button></body></html>"
         metadata = "<!-- MOJEAI_ARTIFACT format=html filename=kalkulacka.html -->"
         fence = chr(96) * 3
-        artifact_answer = metadata + "\\n" + fence + "html\\n" + html_source + "\\n" + fence
+        artifact_answer = metadata + "\n" + fence + "html\n" + html_source + "\n" + fence
         with patch.object(
             chat_route, "_run_provider_request",
             side_effect=[("Navrhli jsme interaktivní kalkulačku s formulářem.", False),
@@ -857,7 +857,7 @@ class ChatApiHistoryTests(unittest.TestCase):
         with patch.object(
             chat_route, "_run_provider_request",
             side_effect=[("Dokumentace má obsahovat instalaci a konfiguraci.", False),
-                         (metadata + "\\n" + markdown, False)],
+                         (metadata + "\n" + markdown, False)],
         ) as run_request:
             first = self.client.post("/api/chat", json={
                 "dotaz": "Jak strukturovat dokumentaci projektu?", "model": "gemini"
