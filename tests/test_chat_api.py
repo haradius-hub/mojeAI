@@ -715,6 +715,30 @@ class ChatApiHistoryTests(unittest.TestCase):
         self.assertIn("Aktuální výsledek", run_request.call_args_list[1].args[0])
 
 
+    def test_html_download_request_phrase_creates_artifact(self):
+        html_source = "<!doctype html><html><body><h1>Hotový soubor</h1></body></html>"
+        fence = chr(96) * 3
+        model_answer = fence + "html filename=vystup.html\n" + html_source + "\n" + fence
+        with patch.object(
+            chat_route, "_run_provider_request", return_value=(model_answer, False)
+        ):
+            response = self.client.post(
+                "/api/chat",
+                json={"dotaz": "Můžeš to dát jako .html ke stažení?", "model": "gemini"},
+            )
+        self.assertEqual(response.status_code, 200, response.get_json())
+        answer = response.get_json()["odpoved"]
+        self.assertIn("vystup.html", answer)
+        self.assertIn("/api/artifacts/", answer)
+        self.assertNotIn("<!doctype html>", answer)
+        conversation = chat_route.conversation_manager.get_conversation(
+            response.get_json()["conversation_id"]
+        )
+        self.assertEqual(
+            conversation["messages"][1]["attachments"][0]["original_name"],
+            "vystup.html",
+        )
+
     def test_explicit_html_file_request_returns_download_link_not_source_code(self):
         html_source = "<!doctype html><html lang=\"cs\"><head><meta charset=\"utf-8\"><title>Kalkulačka</title></head><body><h1>Kalkulačka</h1></body></html>"
         fence = chr(96) * 3
