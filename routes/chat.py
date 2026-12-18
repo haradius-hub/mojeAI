@@ -24,10 +24,12 @@ from ddgs import DDGS
 
 chat_bp = Blueprint('chat', __name__)
 
-ARTIFACT_OUTPUT_INSTRUCTIONS = """Pokud uživatel výslovně požádá o hotový soubor, připrav kompletní obsah pro vytvoření skutečného souboru ke stažení.
-Pro HTML, Python, JavaScript, CSS, JSON a CSV vrať pouze jeden úplný kódový blok. Do označení bloku přidej i název souboru bez mezer, například jazyk html a filename=kalkulacka.html. Nepřidávej úvodní ani závěrečný komentář.
-Pro DOCX, ODT, ODS, ODP, PDF, RTF a Markdown připrav kompletní finální obsah dokumentu; používej přehledné nadpisy, odstavce a seznamy, bez vysvětlování mimo samotný dokument.
-Nevydávej neúplnou ukázku za hotové řešení. Pokud chybí důležité zadání, nejprve se doptáš."""
+ARTIFACT_OUTPUT_INSTRUCTIONS = """Pokud uživatel požádá o hotový soubor ke stažení, rozhodni o vhodném formátu podle účelu výstupu a celé relevantní předchozí konverzace, nikoli pouze podle poslední zprávy.
+Pokud uživatel formát výslovně určí, dodrž ho. Jinak zvol vhodný formát: interaktivní webová aplikace nebo kalkulačka = HTML; dokumentace, poznámky, README a text určený k dalšímu zpracování = Markdown; dokument pro tisk nebo formální sdílení = PDF; editovatelný kancelářský dokument = DOCX nebo ODT; tabulkový výpočet = XLSX nebo ODS; prezentace = PPTX nebo ODP; samostatný skript = odpovídající zdrojový formát.
+Při nejasném účelu nebo nedostatečném kontextu se nejprve doptáš a soubor nevytvářej.
+Pokud má být soubor vytvořen, vrať na prvním řádku přesně metadata ve tvaru <!-- MOJEAI_ARTIFACT format=html filename=kalkulacka.html -->. Přípustné formáty: html, py, js, css, json, csv, md, txt, pdf, docx, odt, ods, odp, rtf, xlsx, pptx. Název souboru musí mít odpovídající příponu.
+Pro html, py, js, css, json a csv dej za metadata jeden úplný kódový blok označený příslušným jazykem; nepřidávej jiný text. Pro md, txt, pdf, docx, odt, ods, odp, rtf, xlsx a pptx dej za metadata kompletní obsah dokumentu nebo tabulky.
+Nevydávej neúplnou ukázku za hotové řešení. Metadata nevypisuj, pokud soubor nevytváříš."""
 
 _AUTO_ARTIFACT_LANGUAGES = {
     "html": "html", "htm": "html",
@@ -52,8 +54,8 @@ def _is_explicit_file_request(prompt):
     return bool(asks_to_create and names_file)
 
 
-def _create_requested_artifact(prompt, answer):
-    """Convert an explicit file request into a managed downloadable artifact."""
+def _create_requested_artifact(prompt, answer, history=""):
+    """Convert an explicit or context-supported file request into a managed artifact."""
     if not _is_explicit_file_request(prompt) or not isinstance(answer, str):
         return answer, None
     pattern = re.compile(
@@ -62,6 +64,10 @@ def _create_requested_artifact(prompt, answer):
         re.IGNORECASE
     )
     match = pattern.fullmatch(answer)
+    metadata = re.match(
+        r"\\s*<!--\\s*MOJEAI_ARTIFACT\\s+format=([a-z0-9]+)\\s+filename=([^\\s>]+)\\s*-->\\s*",
+        answer, re.IGNORECASE
+    )
     requested_formats = [
         (r"\b(html|htm)\b", "html"),
         (r"\b(pdf)\b", "pdf"),
@@ -76,7 +82,18 @@ def _create_requested_artifact(prompt, answer):
          if re.search(expression, prompt, re.IGNORECASE)),
         None
     )
-    if match:
+    if metadata:
+        fmt = metadata.group(1).lower()
+        filename = metadata.group(2)
+        content = answer[metadata.end():].strip()
+        if fmt in _AUTO_ARTIFACT_LANGUAGES.values():
+            code_match = pattern.fullmatch(content)
+            if not code_match:
+                return answer, None
+            content = code_match.group(4)
+        elif fmt not in {"pdf", "docx", "odt", "ods", "odp", "rtf", "md", "txt", "xlsx", "pptx"}:
+            return answer, None
+    elif match:
         fmt = _AUTO_ARTIFACT_LANGUAGES[match.group(2).lower()]
         content = match.group(4)
         filename = match.group(3)
@@ -719,7 +736,7 @@ ODPOVED:"""
         if not isinstance(odpoved, str):
             odpoved = str(odpoved)
         if not odpoved.lstrip().startswith("❌"):
-            odpoved, generated_artifact = _create_requested_artifact(dotaz, odpoved)
+            odpoved, generated_artifact = _create_requested_artifact(dotaz, odpoved, historie_info)
         failed = odpoved.lstrip().startswith("❌")
         status = "interrupted" if interrupted else ("failed" if failed else "completed")
         error_code = "user_cancelled" if interrupted else ("provider_error" if failed else None)
@@ -938,7 +955,7 @@ ODPOVED:"""
             if not isinstance(answer, str):
                 answer = str(answer)
             if not answer.lstrip().startswith("❌"):
-                answer, generated_artifact = _create_requested_artifact(user_message["content"], answer)
+                answer, generated_artifact = _create_requested_artifact(user_message["content"], answer, history_info)
             failed = answer.lstrip().startswith("❌")
             status = "interrupted" if interrupted else ("failed" if failed else "completed")
             error_code = "user_cancelled" if interrupted else ("provider_error" if failed else None)
