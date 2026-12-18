@@ -822,5 +822,78 @@ class ChatApiHistoryTests(unittest.TestCase):
         )
 
 
+    def test_generic_download_request_uses_html_for_interactive_calculator_context(self):
+        html_source = "<!doctype html><html><body><button>Vypočítat</button></body></html>"
+        metadata = "<!-- MOJEAI_ARTIFACT format=html filename=kalkulacka.html -->"
+        fence = chr(96) * 3
+        artifact_answer = metadata + "\\n" + fence + "html\\n" + html_source + "\\n" + fence
+        with patch.object(
+            chat_route, "_run_provider_request",
+            side_effect=[("Navrhli jsme interaktivní kalkulačku s formulářem.", False),
+                         (artifact_answer, False)],
+        ) as run_request:
+            first = self.client.post("/api/chat", json={
+                "dotaz": "Jak by mohla fungovat interaktivní kalkulačka?", "model": "gemini"
+            })
+            cid = first.get_json()["conversation_id"]
+            second = self.client.post("/api/chat", json={
+                "dotaz": "Můžeš to dát ke stažení?", "model": "gemini",
+                "conversation_id": cid
+            })
+        self.assertEqual(second.status_code, 200, second.get_json())
+        answer = second.get_json()["odpoved"]
+        self.assertIn("kalkulacka.html", answer)
+        self.assertNotIn("<!doctype html>", answer)
+        self.assertIn("interaktivní kalkulačka", run_request.call_args_list[1].args[0])
+        conversation = chat_route.conversation_manager.get_conversation(cid)
+        self.assertEqual(
+            conversation["messages"][-1]["attachments"][0]["original_name"],
+            "kalkulacka.html",
+        )
+
+    def test_generic_download_request_supports_context_selected_markdown(self):
+        markdown = "# Dokumentace projektu\\n\\n## Instalace\\nPostup instalace."
+        metadata = "<!-- MOJEAI_ARTIFACT format=md filename=dokumentace.md -->"
+        with patch.object(
+            chat_route, "_run_provider_request",
+            side_effect=[("Dokumentace má obsahovat instalaci a konfiguraci.", False),
+                         (metadata + "\\n" + markdown, False)],
+        ) as run_request:
+            first = self.client.post("/api/chat", json={
+                "dotaz": "Jak strukturovat dokumentaci projektu?", "model": "gemini"
+            })
+            cid = first.get_json()["conversation_id"]
+            second = self.client.post("/api/chat", json={
+                "dotaz": "Můžeš mi ji dát ke stažení?", "model": "gemini",
+                "conversation_id": cid
+            })
+        self.assertEqual(second.status_code, 200, second.get_json())
+        answer = second.get_json()["odpoved"]
+        self.assertIn("dokumentace.md", answer)
+        self.assertNotIn("# Dokumentace projektu", answer)
+        conversation = chat_route.conversation_manager.get_conversation(cid)
+        attachment = conversation["messages"][-1]["attachments"][0]
+        self.assertEqual(attachment["original_name"], "dokumentace.md")
+        with open(os.path.join(chat_route.Config.DATA_DIR, attachment["storage_path"]),
+                  encoding="utf-8") as file:
+            self.assertEqual(file.read(), markdown)
+        self.assertIn("Markdown", run_request.call_args_list[1].args[0])
+
+    def test_download_request_without_context_or_artifact_metadata_asks_instead_of_guessing(self):
+        clarification = "Jaký typ souboru a k čemu ho potřebuješ?"
+        with patch.object(
+            chat_route, "_run_provider_request", return_value=(clarification, False)
+        ):
+            response = self.client.post("/api/chat", json={
+                "dotaz": "Můžeš mi to dát ke stažení?", "model": "gemini"
+            })
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["odpoved"], clarification)
+        conversation = chat_route.conversation_manager.get_conversation(
+            response.get_json()["conversation_id"]
+        )
+        self.assertEqual(conversation["messages"][1]["attachments"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
