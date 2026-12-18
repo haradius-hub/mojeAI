@@ -51,7 +51,7 @@ def _is_explicit_file_request(prompt):
         r"strank\w*|aplikac\w*|skript\w*|program\w*|web|word|excel|powerpoint)\b",
         text
     )
-    download_phrase = re.search(r"\\bke\\s+stažení\\b|\\bke\\s+stazeni\\b", text)
+    download_phrase = re.search(r"\bke\s+stažení\b|\bke\s+stazeni\b", text)
     return bool(asks_to_create and (names_file or download_phrase))
 
 
@@ -66,7 +66,7 @@ def _create_requested_artifact(prompt, answer, history=""):
     )
     match = pattern.fullmatch(answer)
     metadata = re.match(
-        r"\\s*<!--\\s*MOJEAI_ARTIFACT\\s+format=([a-z0-9]+)\\s+filename=([^\\s>]+)\\s*-->\\s*",
+        r"\s*<!--\s*MOJEAI_ARTIFACT\s+format=([a-z0-9]+)\s+filename=([^\s>]+)\s*-->\s*",
         answer, re.IGNORECASE
     )
     requested_formats = [
